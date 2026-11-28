@@ -60,6 +60,16 @@ Vision web detection, capped at 30 calls a day and 900 per 30 days).
 2. Skip posts with nothing to check before any LLM call.
 3. For a post with video: download the smallest MP4 the API lists, take 4 frames and transcribe the audio
    locally (Whisper). Nothing is kept after the run.
+   Reverse-search two different sampled moments (frames 0 and 2 of four) with Google Vision
+   WEB_DETECTION, instead of searching only the thumbnail. Duplicate frames use one request. Each
+   request reserves a Vision budget slot before calling the API; daily/monthly caps apply per frame.
+   The existing Grok research call receives exact-phrase, YouTube, X and earlier-publication queries
+   constructed from quoted post text and the transcript, plus reverse-image entities and matching
+   pages. It reads visible text/watermarks from the supplied frames to refine searches. No separate
+   model call is added for query planning. `media_search_inputs` records planned queries and actual
+   reverse-image results separately. Planned queries are not reported as completed searches.
+   Candidate recording matches require distinctive visual details or matching speech and setting.
+   The publication date, filming date and original creator are checked as separate assertions.
    The prompt also carries observed forms built from public Community Notes: joint distributions of
    length, URL count and punctuation, with real Helpful examples, sample counts and source note IDs.
    Frequencies supply examples; they do not supply explanations of raters' motives.

@@ -60,6 +60,10 @@ def _prompt(post_description: str, note_text: str, assumptions: list[str] | None
 Set evidence_supported=true only when each factual statement is directly established by the cited
 pages and checked-source excerpts. Preserve their uncertainty, dates and numbers. For image or video
 identity, require the actual matching recording or other direct evidence of the identification.
+For a recording's origin or recirculation date, verify matching distinctive visual details or the
+spoken passage and visible setting. A thumbnail, search snippet, or result position alone does not
+establish the same recording. Keep upload date separate from filming date, and the oldest upload
+found separate from the original creator. A source's event date must refer to this recording.
 Inspect the supplied images and video frames yourself. For species or object identification, require
 visible diagnostic features matching the source. General descriptions alone cannot identify the
 particular image. Distinguish a visible sequence from its cause; comments asserting a power cut do

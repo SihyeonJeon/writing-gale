@@ -12,6 +12,7 @@ Needs GOOGLE_VISION_API_KEY; without it nothing happens. Calls are counted in th
 
 import base64
 import os
+import threading
 from typing import Dict, List, Optional
 
 import requests
@@ -24,6 +25,7 @@ MONTHLY_CAP = int(os.getenv("VISION_MONTHLY_CAP", "900"))
 DAILY_CAP = int(os.getenv("VISION_DAILY_CAP", "30"))
 MAX_PAGES = 8
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+_budget_lock = threading.Lock()
 
 
 def first_image_url(pwc: PostWithContext) -> Optional[str]:
@@ -73,33 +75,75 @@ def summarise(web: Dict) -> Dict:
     }
 
 
-def search(pwc: PostWithContext) -> Optional[Dict]:
+def search(pwc: PostWithContext, frames: Optional[List[str]] = None) -> Optional[Dict]:
     """Summary of where the post's image appears, or None (no image, no key, over budget, or failure)."""
     key = os.getenv("GOOGLE_VISION_API_KEY")
-    url = first_image_url(pwc)
-    if not key or not url or not within_budget():
+    if not key:
         return None
-    try:
-        img = requests.get(url, timeout=20, headers={"User-Agent": UA})
-    except requests.RequestException:
+    # Different moments locate matching recordings that use a different thumbnail or opening shot.
+    inputs = list(dict.fromkeys([frames[0], frames[len(frames) // 2]])) if frames else []
+    if not inputs:
+        url = first_image_url(pwc)
+        inputs = [url] if url else []
+    if not inputs:
         return None
-    if img.status_code != 200 or not img.headers.get("Content-Type", "").startswith("image/"):
+    found = []
+    for index, url in enumerate(inputs[:2]):
+        if not within_budget():
+            break
+        try:
+            if url.startswith('data:image/'):
+                content = base64.b64decode(url.split(',', 1)[1], validate=True)
+            else:
+                with requests.get(url, timeout=20, headers={"User-Agent": UA}, stream=True) as img:
+                    if img.status_code != 200 or not img.headers.get("Content-Type", "").startswith("image/"):
+                        continue
+                    content = img.raw.read(10_000_001, decode_content=True)
+            if not content or len(content) > 10_000_000:
+                continue
+        except (requests.RequestException, ValueError, IndexError):
+            continue
+        with _budget_lock:
+            if not within_budget():
+                break
+            frame_index = (0 if index == 0 else len(frames) // 2) if frames else None
+            ledger.record(pwc.post.post_id, "vision", input_kind="video_frame" if frames else "image", frame_index=frame_index)
+        web = web_detect(content, key)
+        if web is not None:
+            hit = summarise(web)
+            hit["frame_index"] = frame_index
+            found.append(hit)
+    if not found:
         return None
-    ledger.record(pwc.post.post_id, "vision")  # counted when the paid call is made, whatever it returns
-    web = web_detect(img.content, key)
-    return summarise(web) if web is not None else None
+    pages = {}
+    for hit in found:
+        for page in hit["pages"]:
+            previous = pages.get(page["url"])
+            indices = set((previous or {}).get("matched_frame_indices", []))
+            if hit["frame_index"] is not None:
+                indices.add(hit["frame_index"])
+            if previous is None or (page["full"] and not previous["full"]):
+                pages[page["url"]] = dict(page)
+            pages[page["url"]]["matched_frame_indices"] = sorted(indices)
+    return {
+        "best_guess": list(dict.fromkeys(g for h in found for g in h["best_guess"])),
+        "entities": list(dict.fromkeys(e for h in found for e in h["entities"])),
+        "pages": sorted(pages.values(), key=lambda p: (-len(p["matched_frame_indices"]), not p["full"]))[:MAX_PAGES],
+        "searched_images": len(found),
+    }
 
 
 def describe_for_prompt(found: Optional[Dict]) -> str:
     if not found or not (found["pages"] or found["best_guess"]):
         return ""
-    out = "\nReverse image search of the post's first image (leads only; open a page and check its date before relying on it):\n"
+    out = "\nReverse image search of the post's image or sampled video frames (leads only; open a page and check its date before relying on it):\n"
     if found["best_guess"]:
         out += f"- Search engine's best guess: {', '.join(found['best_guess'])}\n"
     if found["entities"]:
         out += f"- Related entities: {', '.join(found['entities'])}\n"
     for p in found["pages"]:
-        out += f"- {'Same image' if p['full'] else 'Part of the image'} on: {p['url']}" + (f" ({p['title']})" if p["title"] else "") + "\n"
+        frames = f" [matching sampled frames: {p['matched_frame_indices']}]" if p.get("matched_frame_indices") else ""
+        out += f"- {'Same image' if p['full'] else 'Part of the image'} on: {p['url']}" + (f" ({p['title']})" if p["title"] else "") + frames + "\n"
     return out
 
 

@@ -9,6 +9,7 @@ from note_writer.critic import critique
 from note_writer.gates import banned_url, check_note, extract_urls, normalize_note, url_status
 from note_writer.llm_util import get_grok_search_json_response
 from note_writer import image_check, reverse_image
+from note_writer.media_search import describe_plan, query_plan
 from note_writer.support import evidence_quote_problems, page_text, source_excerpt, unsupported_specifics
 from note_writer.video import describe_for_prompt, inspect_video
 from benchmark import (
@@ -266,11 +267,16 @@ def research_post_and_write_note(
     post_with_context_description += describe_for_prompt(video)
     post_with_context_description += _similar_notes_for_prompt(post_with_context)
     try:
-        image_hits = reverse_image.search(post_with_context)
+        image_hits = reverse_image.search(post_with_context, frames=video.frames if video else None)
     except Exception as e:  # a lead-finding extra must never cost us the post
         image_hits = None
         print(f"reverse image search failed for {post_with_context.post.post_id}: {e}")
     post_with_context_description += reverse_image.describe_for_prompt(image_hits)
+    media_queries = query_plan(post_with_context, video, image_hits)
+    post_with_context_description += describe_plan(media_queries)
+    if media_queries or image_hits:
+        trace.append({"stage": "media_search_inputs", "planned_queries": media_queries,
+                      "reverse_image_results": image_hits})
     candidate_urls = [
         link.get("url", "") for link in post_with_context.suggested_source_links_with_counts[:5]
     ] + reverse_image.page_urls(image_hits)
