@@ -31,7 +31,10 @@ def _xurl_error_details(exc: Exception) -> str:
 
 def _check_setup() -> None:
     """Fail early, with a clear message, on the most common setup problems."""
-    if not os.getenv("XAI_API_KEY"):
+    if os.getenv("LLM_BACKEND", "grok") == "qwen":
+        if not (os.getenv("QWEN_BASE_URL") and os.getenv("QWEN_MODEL")):
+            sys.exit("LLM_BACKEND=qwen needs QWEN_BASE_URL and QWEN_MODEL (an OpenAI-compatible endpoint).")
+    elif not os.getenv("XAI_API_KEY"):
         sys.exit("XAI_API_KEY is not set. Copy .env.example to .env and fill in your xAI API key.")
     if shutil.which("xurl") is None:
         sys.exit("xurl is not installed, or its folder is not on your PATH. See step A.1 of the README.")
@@ -280,7 +283,7 @@ def main(
     )
     print(
         f"Done. Researched {state['started']} posts, submitted {submitted} notes. "
-        f"Grok: {USAGE['calls']} calls, ${USAGE['usd']:.3f}."
+        f"Model: {USAGE['calls']} calls, ${USAGE['usd']:.3f}."
         + (f" Stopped early (budget/cap), {stopped} posts left for the next run." if stopped else "")
     )
 

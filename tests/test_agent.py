@@ -38,6 +38,29 @@ class AgentLoop(unittest.TestCase):
         self.assertEqual(answer, "a")
         self.assertEqual(offered[-1], 0)
 
+    def test_backend_returns_schema_json_and_seen_urls(self):
+        from agent import backend
+
+        reg = {"web_search": tools.Tool("web_search", "d", {"type": "object", "properties": {}, "required": []},
+                                        lambda query: {"results": [{"url": "https://example.org/a"}]})}
+        calls = []
+
+        def chat(messages, specs, schema=None):
+            calls.append((bool(specs), schema))
+            if schema:
+                return {"content": 'Here: {"decision": "NOTE"}'}
+            if len(calls) == 1:
+                return {"tool_calls": [{"id": "1", "function": {"name": "web_search", "arguments": '{"query": "q"}'}}]}
+            return {"content": "fact, https://example.org/a"}
+
+        out = backend.search_json_response("post", {"type": "object"}, chat=chat, registry=reg)
+        self.assertEqual(out["decision"], "NOTE")
+        self.assertEqual(out["_cited_urls"], ["https://example.org/a"])
+        self.assertEqual(calls[-1][0], False)
+
+        out = backend.search_json_response("compare", {"type": "object"}, search=False, chat=chat, registry=reg)
+        self.assertEqual(out["_cited_urls"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

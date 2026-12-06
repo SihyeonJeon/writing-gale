@@ -1,0 +1,56 @@
+"""
+Drop-in replacement for the hosted model call: same inputs and outputs as
+note_writer.llm_util.get_grok_search_json_response, done by an open-weight model with our own tools.
+
+With search: the model first researches with tools (agent.loop), then a second call turns the post and
+its findings into JSON matching the schema. "_cited_urls" are the URLs the tools actually returned.
+"""
+
+import json
+import os
+import re
+from typing import Dict, List, Optional
+
+from agent import loop
+
+RESEARCH_SYSTEM = (
+    "You research a post on X for a Community Note. Use the tools to find what primary and reputable "
+    "sources state about the post's checkable claim, and read a page before relying on it. Do not rely on "
+    "memory for facts, dates or URLs. When you have enough, or the tools find nothing, answer with your "
+    "findings: each fact with the exact URL of the page that states it, and what you could not verify."
+)
+ANSWER_SYSTEM = "Answer with JSON only, matching the requested schema. Use only facts and URLs from the findings and the post."
+
+
+def _parse(text: str) -> Dict:
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        m = re.search(r"\{.*\}", text, re.S)  # a model that wraps its JSON in prose or a code fence
+        if not m:
+            raise
+        return json.loads(m.group(0))
+
+
+def usd() -> float:
+    """Spend so far, from token counts and the per-million prices in QWEN_USD_PER_M_INPUT / _OUTPUT
+    (for a self-hosted GPU these are whatever the operator measured; 0 when unset)."""
+    return (loop.TOKENS["input"] * float(os.getenv("QWEN_USD_PER_M_INPUT") or 0)
+            + loop.TOKENS["output"] * float(os.getenv("QWEN_USD_PER_M_OUTPUT") or 0)) / 1e6
+
+
+def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[str]] = None, search: bool = True,
+                         chat=loop.http_chat, registry=None) -> Dict:
+    user = loop.user_message(prompt, image_urls)
+    findings, trace = "", []
+    if search:
+        findings, trace = loop.run(RESEARCH_SYSTEM, user, chat=lambda m, t: chat(m, t), registry=registry)
+    final_user = user if not search else loop.user_message(
+        prompt + "\n\nFindings from your research (tools: " + ", ".join(sorted({t["tool"] for t in trace}) or ["none"]) + "):\n"
+        + (findings or "The research found nothing usable."), image_urls,
+    )
+    msg = chat([{"role": "system", "content": ANSWER_SYSTEM}, final_user], [], schema)
+    result = _parse(msg.get("content") or "")
+    result["_cited_urls"] = list(dict.fromkeys(u for t in trace for u in t["urls"]))
+    result["_tool_trace"] = [{"tool": t["tool"], "args": t["args"], "error": t["error"]} for t in trace]
+    return result

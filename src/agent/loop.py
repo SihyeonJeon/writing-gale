@@ -20,15 +20,27 @@ MAX_TOOL_CHARS = 6000  # per tool result handed back to the model
 Chat = Callable[[List[Dict], List[Dict]], Dict]  # (messages, tool specs) -> assistant message
 
 
-def http_chat(messages: List[Dict], tool_specs: List[Dict]) -> Dict:
+TOKENS = {"calls": 0, "input": 0, "output": 0}  # per process, for cost reporting
+
+
+def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dict] = None) -> Dict:
+    """One chat completion. With `schema`, the answer must be JSON matching it (guided decoding)."""
+    body: Dict = {"model": os.environ["QWEN_MODEL"], "messages": messages, "temperature": 0.2}
+    if tool_specs:
+        body["tools"] = tool_specs
+    if schema:
+        body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema, "strict": True}}
     r = requests.post(
         os.environ["QWEN_BASE_URL"].rstrip("/") + "/chat/completions",
-        headers={"Authorization": f"Bearer {os.getenv('QWEN_API_KEY', 'none')}"},
-        json={"model": os.environ["QWEN_MODEL"], "messages": messages, "tools": tool_specs, "temperature": 0.2},
-        timeout=300,
+        headers={"Authorization": f"Bearer {os.getenv('QWEN_API_KEY', 'none')}"}, json=body, timeout=600,
     )
     r.raise_for_status()
-    return r.json()["choices"][0]["message"]
+    data = r.json()
+    usage = data.get("usage") or {}
+    TOKENS["calls"] += 1
+    TOKENS["input"] += usage.get("prompt_tokens") or 0
+    TOKENS["output"] += usage.get("completion_tokens") or 0
+    return data["choices"][0]["message"]
 
 
 def user_message(text: str, image_urls: Optional[List[str]] = None) -> Dict:

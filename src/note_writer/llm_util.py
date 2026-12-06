@@ -107,6 +107,16 @@ def get_grok_search_json_response(
     matching `schema`. `history` is prior input/output turns for follow-up repair calls.
     The returned dict also has "_cited_urls": pages the search tools actually returned.
     """
+    if os.getenv("LLM_BACKEND", "grok") == "qwen":
+        # Open-weight model with our own tools (src/agent); no hosted model is called.
+        from agent import backend
+
+        images = [d for d in (u if u.startswith("data:") else _inline_image(u) for u in (image_urls or [])[:MAX_IMAGES]) if d]
+        result = backend.search_json_response(prompt, schema, image_urls=images, search=search)
+        with _usage_lock:
+            USAGE["calls"] = backend.loop.TOKENS["calls"]
+            USAGE["usd"] = backend.usd()
+        return result
     payload = {
         "model": model,
         "input": [*(history or []), {"role": "user", "content": _content(prompt, image_urls)}],
