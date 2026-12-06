@@ -11,14 +11,16 @@ only practical for the 0.5B model and a few steps (a smoke test).
 
 import argparse
 import json
+import os
 import math
 import random
 from pathlib import Path
 
 import torch
-from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+from peft import LoraConfig, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 HERE = Path(__file__).resolve().parent
 
 
@@ -113,8 +115,13 @@ def main() -> None:
             load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16, bnb_4bit_use_double_quant=True
         )
         model = load_base(args.model, quantization_config=quant, device_map={"": 0})
-        model = prepare_model_for_kbit_training(model)
+        # Not peft's prepare_model_for_kbit_training: it converts every unquantized weight to float32,
+        # and on a 27B model the embedding table alone then needs 4.7 GB more. The base stays frozen in
+        # half precision; only the adapter trains.
+        for p_ in model.parameters():
+            p_.requires_grad = False
         model.gradient_checkpointing_enable()
+        model.enable_input_require_grads()
     else:
         model = load_base(args.model)
         if torch.backends.mps.is_available():
