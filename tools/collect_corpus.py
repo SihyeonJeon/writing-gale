@@ -33,10 +33,14 @@ from typing import Dict, Iterator, List
 
 csv.field_size_limit(10**9)
 
-TWEET_FIELDS = "author_id,created_at,conversation_id,referenced_tweets,lang,note_tweet,public_metrics,possibly_sensitive,entities"
+TWEET_FIELDS = "author_id,attachments,created_at,conversation_id,referenced_tweets,lang,note_tweet,public_metrics,possibly_sensitive,entities"
 EXPANSIONS = "author_id,attachments.media_keys,referenced_tweets.id,referenced_tweets.id.author_id,referenced_tweets.id.attachments.media_keys"
 MEDIA_FIELDS = "type,url,preview_image_url,alt_text,duration_ms"
 USER_FIELDS = "username,name,verified,verified_type,public_metrics"
+# X bills each returned object: a post $0.005, a user $0.010, a media item $0.005 (console, 2026-12-06).
+# The default asks for posts only (the post, what it replies to, what it quotes); `attachments` still
+# says whether a post has media. --with-authors-media adds the rest at about 4x the cost.
+LEAN_EXPANSIONS = "referenced_tweets.id"
 HELPFUL = "CURRENTLY_RATED_HELPFUL"
 NOTE_FLAGS = [
     "misleadingFactualError", "misleadingManipulatedMedia", "misleadingOutdatedInformation",
@@ -76,11 +80,12 @@ def load_notes(dump: Path, days: int) -> Dict[str, List[Dict]]:
     return by_post
 
 
-def fetch(ids: List[str]) -> Dict:
-    path = (
-        f"/2/tweets?ids={','.join(ids)}&tweet.fields={TWEET_FIELDS}&expansions={EXPANSIONS}"
-        f"&media.fields={MEDIA_FIELDS}&user.fields={USER_FIELDS}"
-    )
+def fetch(ids: List[str], rich: bool = False) -> Dict:
+    path = f"/2/tweets?ids={','.join(ids)}&tweet.fields={TWEET_FIELDS}"
+    if rich:
+        path += f"&expansions={EXPANSIONS}&media.fields={MEDIA_FIELDS}&user.fields={USER_FIELDS}"
+    else:
+        path += f"&expansions={LEAN_EXPANSIONS}"
     out = subprocess.run(["xurl", path], capture_output=True, text=True, timeout=60)
     try:
         return json.loads(out.stdout)
@@ -95,6 +100,7 @@ def main() -> None:
     ap.add_argument("--days", type=int, default=120, help="Only notes from the last N days of the dump")
     ap.add_argument("--limit", type=int, default=500, help="Posts to request in this run")
     ap.add_argument("--min-notes", type=int, default=1, help="Only posts with at least this many notes")
+    ap.add_argument("--with-authors-media", action="store_true", help="Also read author and media objects (billed separately)")
     args = ap.parse_args()
 
     by_post = load_notes(args.dump, args.days)
@@ -114,7 +120,7 @@ def main() -> None:
         for i in range(0, len(todo), 100):
             batch = todo[i : i + 100]
             try:
-                resp = fetch(batch)
+                resp = fetch(batch, args.with_authors_media)
             except (RuntimeError, subprocess.SubprocessError) as e:
                 sys.exit(f"stopped after {got} posts: {e}")
             if "data" not in resp and "errors" not in resp:
