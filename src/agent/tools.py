@@ -1,0 +1,102 @@
+"""
+Tools the research model can call. Each is plain code or an ordinary API, not a language model, so the
+only model in the pipeline is the open-weight one.
+
+  web_search   a web search API (provider set by SEARCH_PROVIDER; none configured -> an error result)
+  read_page    fetch a page and return its visible text (Internet Archive copy if the site refuses)
+  x_search     recent posts on X through the official API (each returned post is billed by X)
+
+More (reverse image search, video frames and transcript) plug in through register().
+"""
+
+import html
+import os
+import re
+from dataclasses import dataclass
+from typing import Callable, Dict, List
+
+import requests
+
+UA = "Mozilla/5.0 (compatible; note-writer/1.0)"
+URL_RE = re.compile(r"https?://[^\s\"'<>)\]]+")
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: Dict
+    fn: Callable[..., Dict]
+
+    def spec(self) -> Dict:
+        return {"type": "function", "function": {"name": self.name, "description": self.description, "parameters": self.parameters}}
+
+
+REGISTRY: Dict[str, Tool] = {}
+
+
+def register(name: str, description: str, properties: Dict, required: List[str]):
+    def deco(fn):
+        REGISTRY[name] = Tool(name, description, {"type": "object", "properties": properties, "required": required}, fn)
+        return fn
+    return deco
+
+
+def urls_in(result) -> List[str]:
+    return list(dict.fromkeys(URL_RE.findall(str(result))))
+
+
+def _text(raw: str) -> str:
+    raw = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", raw)
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"(?s)<[^>]+>", " ", raw))).strip()
+
+
+@register("read_page", "Fetch a web page and return its visible text. Use it to confirm what a source actually says before citing it.",
+          {"url": {"type": "string"}, "find": {"type": "string", "description": "Optional word or phrase; the text around its first match is returned"}}, ["url"])
+def read_page(url: str, find: str = "") -> Dict:
+    def get(u):
+        try:
+            r = requests.get(u, timeout=15, headers={"User-Agent": UA})
+            return _text(r.text) if r.status_code == 200 and "html" in r.headers.get("Content-Type", "") else ""
+        except requests.RequestException:
+            return ""
+    text, source = get(url), url
+    if len(text) < 500:
+        try:
+            snap = (requests.get("https://archive.org/wayback/available", params={"url": url}, timeout=15).json().get("archived_snapshots") or {}).get("closest") or {}
+            if snap.get("available"):
+                text, source = get(snap["url"].replace("http://", "https://", 1)), "archive copy of " + url
+        except (requests.RequestException, ValueError):
+            pass
+    if len(text) < 200:
+        return {"url": url, "error": "page could not be read"}
+    i = text.lower().find(find.lower()) if find else -1
+    start = max(0, i - 1500) if i >= 0 else 0
+    return {"url": url, "read_from": source, "text": text[start : start + 4000], "found": (i >= 0) if find else None}
+
+
+@register("web_search", "Search the web. Returns titles, URLs and snippets. Read a page before citing it.",
+          {"query": {"type": "string"}}, ["query"])
+def web_search(query: str) -> Dict:
+    provider = os.getenv("SEARCH_PROVIDER", "")
+    if provider == "brave":
+        r = requests.get("https://api.search.brave.com/res/v1/web/search", params={"q": query, "count": 8},
+                         headers={"X-Subscription-Token": os.environ["BRAVE_API_KEY"], "Accept": "application/json"}, timeout=20)
+        r.raise_for_status()
+        items = (r.json().get("web") or {}).get("results", [])
+        return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("description") or ""), "date": i.get("age")} for i in items]}
+    return {"error": "no web search provider is configured"}
+
+
+@register("x_search", "Search posts on X from the last 7 days (official API). Use sparingly: for the original of a clip or quote, or what an official account posted.",
+          {"query": {"type": "string", "description": "X search syntax, e.g. from:nasa moon"}}, ["query"])
+def x_search(query: str) -> Dict:
+    from urllib.parse import quote
+
+    from cnapi.xurl_util import run_xurl
+
+    resp = run_xurl(["xurl", f"/2/tweets/search/recent?query={quote(query + ' -is:retweet')}&max_results=10&tweet.fields=created_at,author_id,public_metrics"])
+    return {"results": [
+        {"url": f"https://x.com/i/status/{t['id']}", "created_at": t.get("created_at"), "text": t.get("text"),
+         "likes": (t.get("public_metrics") or {}).get("like_count")} for t in resp.get("data", [])
+    ]}
