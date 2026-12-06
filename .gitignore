@@ -14,3 +14,7 @@ __pycache__/
 data/
 eval/*.jsonl
 eval/posts.json
+
+# fine-tuning data and outputs are rebuilt, not committed
+train/data/
+train/out/
