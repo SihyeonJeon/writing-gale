@@ -138,6 +138,16 @@ jobs:
           HOURLY_USD_CAP: ${{ vars.HOURLY_USD_CAP || '0.4' }}
           TEST_MODE: ${{ vars.TEST_MODE || 'true' }}
           XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          # Which model writes: "grok" (hosted) or "qwen" (open-weight model at QWEN_BASE_URL with the
+          # tools in src/agent). With "qwen" no hosted model is called.
+          LLM_BACKEND: ${{ vars.LLM_BACKEND || 'grok' }}
+          QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
+          QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
+          QWEN_MODEL: ${{ vars.QWEN_MODEL }}
+          QWEN_USD_PER_M_INPUT: ${{ vars.QWEN_USD_PER_M_INPUT }}
+          QWEN_USD_PER_M_OUTPUT: ${{ vars.QWEN_USD_PER_M_OUTPUT }}
+          SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER }}
+          BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
           # Optional: reverse image search for media posts. Without it that step is skipped.
           GOOGLE_VISION_API_KEY: ${{ secrets.GOOGLE_VISION_API_KEY }}
           # Logs of a public repo are public: keep post text out of them.
