@@ -100,16 +100,31 @@ def main() -> None:
     ap.add_argument("--days", type=int, default=120, help="Only notes from the last N days of the dump")
     ap.add_argument("--limit", type=int, default=500, help="Posts to request in this run")
     ap.add_argument("--min-notes", type=int, default=1, help="Only posts with at least this many notes")
+    ap.add_argument("--english", action="store_true", help="Only posts whose helpful note is in English")
+    ap.add_argument("--contrast", action="store_true", help="Only posts that also have a note that is not rated helpful")
+    ap.add_argument("--recent-days", type=int, default=0, help="Only posts whose helpful note is from the last N days of the dump")
     ap.add_argument("--with-authors-media", action="store_true", help="Also read author and media objects (billed separately)")
     args = ap.parse_args()
 
     by_post = load_notes(args.dump, args.days)
-    wanted = [
-        (pid, ns) for pid, ns in by_post.items()
-        if len(ns) >= args.min_notes and any(n["status"] == HELPFUL for n in ns)
-    ]
+    newest = max(n["created_ms"] for ns in by_post.values() for n in ns)
+
+    def keep(ns: List[Dict]) -> bool:
+        helpful = [n for n in ns if n["status"] == HELPFUL]
+        if len(ns) < args.min_notes or not helpful:
+            return False
+        # Rough language test (share of ASCII characters); other Latin-script languages can slip through.
+        if args.english and not any(sum(ch.isascii() for ch in n["text"]) > 0.95 * len(n["text"]) for n in helpful):
+            return False
+        if args.contrast and all(n["status"] == HELPFUL for n in ns):
+            return False
+        if args.recent_days and max(n["created_ms"] for n in helpful) < newest - args.recent_days * 86_400_000:
+            return False
+        return True
+
+    wanted = [(pid, ns) for pid, ns in by_post.items() if keep(ns)]
     wanted.sort(key=lambda t: len(t[1]), reverse=True)
-    print(f"{len(by_post)} noted posts in the last {args.days} days, {len(wanted)} with a helpful note")
+    print(f"{len(by_post)} noted posts in the last {args.days} days, {len(wanted)} selected")
 
     args.out.mkdir(parents=True, exist_ok=True)
     posts_path, notes_path, tried_path = args.out / "posts.jsonl", args.out / "notes.jsonl", args.out / "tried.txt"
