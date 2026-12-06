@@ -22,6 +22,34 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 HERE = Path(__file__).resolve().parent
 
 
+SUFFIXES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+
+
+def chat_prompt(tok, msgs) -> str:
+    """Prompt up to where the answer starts. Thinking is switched off for models that have it: the
+    training answers contain no reasoning text."""
+    return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+
+
+def load_base(name: str, **kw):
+    """Models that also take images use a different class; only their language part is trained."""
+    from transformers import AutoConfig
+
+    if hasattr(AutoConfig.from_pretrained(name), "vision_config"):
+        from transformers import AutoModelForImageTextToText
+
+        return AutoModelForImageTextToText.from_pretrained(name, **kw)
+    return AutoModelForCausalLM.from_pretrained(name, **kw)
+
+
+def lora_targets(model) -> list:
+    """Projection layers of the language model, by full name; nothing in a vision encoder."""
+    return [
+        n for n, m in model.named_modules()
+        if n.split(".")[-1] in SUFFIXES and hasattr(m, "weight") and not any(v in n for v in ("visual", "vision"))
+    ]
+
+
 class ChatDataset(torch.utils.data.Dataset):
     def __init__(self, path: Path, tok, max_len: int, limit: int = 0):
         self.items = []
@@ -29,8 +57,10 @@ class ChatDataset(torch.utils.data.Dataset):
             if limit and i >= limit:
                 break
             msgs = json.loads(line)["messages"]
-            prompt = tok.apply_chat_template(msgs[:-1], tokenize=False, add_generation_prompt=True)
-            answer = msgs[-1]["content"] + "<|im_end|>\n"
+            prompt = chat_prompt(tok, msgs[:-1])
+            full = tok.apply_chat_template(msgs, tokenize=False, enable_thinking=False)
+            # The answer as the model's own template ends it; fall back to the end-of-sequence token.
+            answer = full[len(prompt):] if full.startswith(prompt) else msgs[-1]["content"] + (tok.eos_token or "")
             p = tok(prompt, add_special_tokens=False)["input_ids"]
             a = tok(answer, add_special_tokens=False)["input_ids"]
             p = p[-(max_len - len(a)):] if len(p) + len(a) > max_len else p  # keep the whole answer
@@ -82,17 +112,19 @@ def main() -> None:
         quant = BitsAndBytesConfig(
             load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16, bnb_4bit_use_double_quant=True
         )
-        model = AutoModelForCausalLM.from_pretrained(args.model, quantization_config=quant, device_map={"": 0})
+        model = load_base(args.model, quantization_config=quant, device_map={"": 0})
         model = prepare_model_for_kbit_training(model)
         model.gradient_checkpointing_enable()
     else:
-        model = AutoModelForCausalLM.from_pretrained(args.model)
+        model = load_base(args.model)
         if torch.backends.mps.is_available():
             model = model.to("mps")
     model.config.use_cache = False
+    targets = lora_targets(model)
+    print(f"{len(targets)} LoRA target layers, e.g. {targets[:2]}")
     model = get_peft_model(model, LoraConfig(
         r=args.rank, lora_alpha=2 * args.rank, lora_dropout=0.05, task_type="CAUSAL_LM",
-        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        target_modules=targets,
     ))
     model.print_trainable_parameters()
 
@@ -155,10 +187,10 @@ def main() -> None:
 
     # One sample, so a run shows what the tuned model writes.
     msgs = json.loads((args.data / "val.jsonl").open().readline())["messages"]
-    ids = tok.apply_chat_template(msgs[:-1], add_generation_prompt=True, return_tensors="pt", return_dict=True).to(model.device)
+    ids = tok(chat_prompt(tok, msgs[:-1]), add_special_tokens=False, return_tensors="pt").to(model.device)
     model.config.use_cache = True
     with torch.no_grad():
-        out = model.generate(**ids, max_new_tokens=160, do_sample=False)
+        out = model.generate(**ids, max_new_tokens=220, do_sample=False)
     print("SAMPLE:\n" + tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True))
     print(f"Adapter saved to {args.out}")
 
