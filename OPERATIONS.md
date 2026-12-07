@@ -36,6 +36,33 @@ requires a fully automated writer.
 | `HOURLY_USD_CAP` | 0.4 | xAI spend per rolling hour, spreads the daily budget over the day |
 | `TEST_MODE` | true | set to `false` only after admission |
 
+## Open-weight model
+
+`LLM_BACKEND=qwen` sends every model call to an OpenAI-compatible endpoint serving an open-weight model
+(`QWEN_BASE_URL`, `QWEN_MODEL`, optional `QWEN_API_KEY`). The model researches with tools (`src/agent/`):
+
+| Tool | Needs | Cost |
+|---|---|---|
+| `research` | `HARNYX_API_KEY`, `HARNYX_ARTIFACT_ID` | per task; `HARNYX_DAILY_TASKS` caps tasks per 24h |
+| `web_search` | `SEARCH_PROVIDER=brave`, `BRAVE_API_KEY` | per query |
+| `read_page` | nothing | none |
+| `x_search` | the X API login | per returned post |
+
+A tool whose service is not configured is not offered to the model. At start the run prints which
+open-weight bonus lists the research artifact is on; `REQUIRE_BONUS=active` (or `total`) stops the run if it
+is not on that list.
+
+A self-hosted GPU costs money from the moment it starts, so the feed is read every run but the model is
+started only when one of these holds (`src/dispatch.py`; all unset = every run researches):
+
+| Variable | Start the model when |
+|---|---|
+| `WAKE_SCORE` | a waiting post scores at least this |
+| `WAKE_QUEUE` | at least this many posts are waiting |
+| `WAKE_MAX_WAIT_MIN` | a post has waited this many minutes |
+
+A run that starts takes the queue best-first, up to `NUM_POSTS`, `NOTE_CONCURRENCY` posts at a time.
+
 ## Secrets
 
 `X_API_KEY`, `X_API_KEY_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`, `XAI_API_KEY`.

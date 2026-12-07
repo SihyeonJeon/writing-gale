@@ -2,11 +2,13 @@
 Tools the research model can call. Each is plain code or an ordinary API, not a language model, so the
 only model in the pipeline is the open-weight one.
 
-  web_search   a web search API (provider set by SEARCH_PROVIDER; none configured -> an error result)
+  research     a research task on the Harnyx API: an answer with the pages it came from (billed per task)
+  web_search   a web search API (provider set by SEARCH_PROVIDER)
   read_page    fetch a page and return its visible text (Internet Archive copy if the site refuses)
   x_search     recent posts on X through the official API (each returned post is billed by X)
 
-More (reverse image search, video frames and transcript) plug in through register().
+More (reverse image search, video frames and transcript) plug in through register(). available() is
+what the model is offered: a tool whose service is not configured is left out, not offered to fail.
 """
 
 import html
@@ -27,6 +29,7 @@ class Tool:
     description: str
     parameters: Dict
     fn: Callable[..., Dict]
+    ready: Callable[[], bool] = lambda: True
 
     def spec(self) -> Dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description, "parameters": self.parameters}}
@@ -35,11 +38,15 @@ class Tool:
 REGISTRY: Dict[str, Tool] = {}
 
 
-def register(name: str, description: str, properties: Dict, required: List[str]):
+def register(name: str, description: str, properties: Dict, required: List[str], ready: Callable[[], bool] = lambda: True):
     def deco(fn):
-        REGISTRY[name] = Tool(name, description, {"type": "object", "properties": properties, "required": required}, fn)
+        REGISTRY[name] = Tool(name, description, {"type": "object", "properties": properties, "required": required}, fn, ready)
         return fn
     return deco
+
+
+def available() -> Dict[str, Tool]:
+    return {name: tool for name, tool in REGISTRY.items() if tool.ready()}
 
 
 def urls_in(result) -> List[str]:
@@ -76,7 +83,7 @@ def read_page(url: str, find: str = "") -> Dict:
 
 
 @register("web_search", "Search the web. Returns titles, URLs and snippets. Read a page before citing it.",
-          {"query": {"type": "string"}}, ["query"])
+          {"query": {"type": "string"}}, ["query"], ready=lambda: os.getenv("SEARCH_PROVIDER") == "brave" and bool(os.getenv("BRAVE_API_KEY")))
 def web_search(query: str) -> Dict:
     provider = os.getenv("SEARCH_PROVIDER", "")
     if provider == "brave":
@@ -86,6 +93,20 @@ def web_search(query: str) -> Dict:
         items = (r.json().get("web") or {}).get("results", [])
         return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("description") or ""), "date": i.get("age")} for i in items]}
     return {"error": "no web search provider is configured"}
+
+
+@register("research", "Ask a research service one specific, self-contained question (who said what, when and where a photo or "
+          "video is from, what a record or dataset states). It searches and reads the web and returns an answer with source "
+          "pages and excerpts. Each call is billed, so put everything you need to know in one question.",
+          {"question": {"type": "string"}}, ["question"], ready=lambda: _harnyx().configured())
+def research(question: str) -> Dict:
+    import ledger
+    return _harnyx().research(question, tasks_last_24h=ledger.research_tasks_last_24h)
+
+
+def _harnyx():
+    from agent import harnyx
+    return harnyx
 
 
 @register("x_search", "Search posts on X from the last 7 days (official API). Use sparingly: for the original of a clip or quote, or what an official account posted.",

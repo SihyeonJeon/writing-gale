@@ -7,9 +7,11 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List
 
+from agent import harnyx
 from cnapi.get_api_eligible_posts import get_posts_eligible_for_notes
 from cnapi.submit_note import submit_note
 from data_models import NoteResult, Post, PostWithContext
+import dispatch
 import dotenv
 import ledger
 import outcomes
@@ -34,6 +36,12 @@ def _check_setup() -> None:
     if os.getenv("LLM_BACKEND", "grok") == "qwen":
         if not (os.getenv("QWEN_BASE_URL") and os.getenv("QWEN_MODEL")):
             sys.exit("LLM_BACKEND=qwen needs QWEN_BASE_URL and QWEN_MODEL (an OpenAI-compatible endpoint).")
+        if harnyx.configured():
+            lists = harnyx.bonus_lists()
+            print(f"Research artifact is on these open-weight bonus lists: {', '.join(lists) or 'none'}")
+            need = os.getenv("REQUIRE_BONUS", "")
+            if need and need not in lists:
+                sys.exit(f"REQUIRE_BONUS={need}: the research artifact is not on that list. Pick one from /v1/research/wsdm/bonuses.")
     elif not os.getenv("XAI_API_KEY"):
         sys.exit("XAI_API_KEY is not set. Copy .env.example to .env and fill in your xAI API key.")
     if shutil.which("xurl") is None:
@@ -231,6 +239,12 @@ def main(
     print(
         f"  Eligible Post IDs: {', '.join([str(post_with_context.post.post_id) for post_with_context in eligible_posts])}\n"
     )
+    if not pause:
+        seen_at = ledger.first_seen()
+        start, why = dispatch.should_start([(sc, seen_at.get(str(p.post.post_id))) for p, sc, _ in ranked])
+        print(f"Start the model: {'yes' if start else 'no'} ({why})")
+        if not start:
+            pause = "waiting for more or stronger posts: " + why
     if pause:
         print(f"Not researching this run: {pause}.")
         ledger.record("-", "run_summary", processed=0, reason=pause, test_mode=test_mode)
@@ -280,6 +294,7 @@ def main(
     ledger.record(
         "-", "run_summary", processed=state["started"], not_started=stopped, submitted=submitted,
         llm_calls=USAGE["calls"], llm_usd=round(USAGE["usd"], 4), dry_run=dry_run, test_mode=test_mode,
+        research_tasks=harnyx.SPENT["tasks"], research_usd=round(harnyx.SPENT["usd"], 2),
     )
     print(
         f"Done. Researched {state['started']} posts, submitted {submitted} notes. "

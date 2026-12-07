@@ -148,6 +148,15 @@ jobs:
           QWEN_USD_PER_M_OUTPUT: ${{ vars.QWEN_USD_PER_M_OUTPUT }}
           SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+          # Research service for the open-weight model (billed per task) and its daily task cap.
+          HARNYX_API_KEY: ${{ secrets.HARNYX_API_KEY }}
+          HARNYX_ARTIFACT_ID: ${{ vars.HARNYX_ARTIFACT_ID }}
+          HARNYX_DAILY_TASKS: ${{ vars.HARNYX_DAILY_TASKS }}
+          REQUIRE_BONUS: ${{ vars.REQUIRE_BONUS }}
+          # When a run may start the model (see src/dispatch.py); all unset = every run researches.
+          WAKE_SCORE: ${{ vars.WAKE_SCORE }}
+          WAKE_QUEUE: ${{ vars.WAKE_QUEUE }}
+          WAKE_MAX_WAIT_MIN: ${{ vars.WAKE_MAX_WAIT_MIN }}
           # Optional: reverse image search for media posts. Without it that step is skipped.
           GOOGLE_VISION_API_KEY: ${{ secrets.GOOGLE_VISION_API_KEY }}
           # Logs of a public repo are public: keep post text out of them.

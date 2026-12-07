@@ -55,7 +55,7 @@ def run(system: str, user: Dict, chat: Chat = http_chat, registry: Optional[Dict
         max_steps: int = MAX_STEPS) -> Tuple[str, List[Dict]]:
     """Returns (final answer text, trace). The trace lists every tool call with its arguments and the
     URLs it returned, so later checks can require that a cited page was actually seen."""
-    registry = toolbox.REGISTRY if registry is None else registry
+    registry = toolbox.available() if registry is None else registry
     specs = [t.spec() for t in registry.values()]
     messages: List[Dict] = [{"role": "system", "content": system}, user]
     trace: List[Dict] = []

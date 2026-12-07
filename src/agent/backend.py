@@ -34,9 +34,10 @@ def _parse(text: str) -> Dict:
 
 def usd() -> float:
     """Spend so far, from token counts and the per-million prices in QWEN_USD_PER_M_INPUT / _OUTPUT
-    (for a self-hosted GPU these are whatever the operator measured; 0 when unset)."""
+    (for a self-hosted GPU these are whatever the operator measured; 0 when unset), plus research tasks."""
+    from agent import harnyx
     return (loop.TOKENS["input"] * float(os.getenv("QWEN_USD_PER_M_INPUT") or 0)
-            + loop.TOKENS["output"] * float(os.getenv("QWEN_USD_PER_M_OUTPUT") or 0)) / 1e6
+            + loop.TOKENS["output"] * float(os.getenv("QWEN_USD_PER_M_OUTPUT") or 0)) / 1e6 + harnyx.SPENT["usd"]
 
 
 def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[str]] = None, search: bool = True,
