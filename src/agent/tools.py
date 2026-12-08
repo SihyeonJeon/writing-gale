@@ -3,7 +3,7 @@ Tools the research model can call. Each is plain code or an ordinary API, not a 
 only model in the pipeline is the open-weight one.
 
   research     a research task on the Harnyx API: an answer with the pages it came from (billed per task)
-  web_search   a web search API (provider set by SEARCH_PROVIDER)
+  web_search   a web search API (SEARCH_PROVIDER: brave, or gdelt for keyless news search)
   read_page    fetch a page and return its visible text (Internet Archive copy if the site refuses)
   x_search     recent posts on X through the official API (each returned post is billed by X)
 
@@ -13,6 +13,7 @@ what the model is offered: a tool whose service is not configured is left out, n
 
 import html
 import os
+import time
 import re
 from dataclasses import dataclass
 from typing import Callable, Dict, List
@@ -83,9 +84,11 @@ def read_page(url: str, find: str = "") -> Dict:
 
 
 @register("web_search", "Search the web. Returns titles, URLs and snippets. Read a page before citing it.",
-          {"query": {"type": "string"}}, ["query"], ready=lambda: os.getenv("SEARCH_PROVIDER") == "brave" and bool(os.getenv("BRAVE_API_KEY")))
+          {"query": {"type": "string"}}, ["query"], ready=lambda: os.getenv("SEARCH_PROVIDER") == "gdelt" or (os.getenv("SEARCH_PROVIDER") == "brave" and bool(os.getenv("BRAVE_API_KEY"))))
 def web_search(query: str) -> Dict:
     provider = os.getenv("SEARCH_PROVIDER", "")
+    if provider == "gdelt":
+        return _gdelt(query)
     if provider == "brave":
         r = requests.get("https://api.search.brave.com/res/v1/web/search", params={"q": query, "count": 8},
                          headers={"X-Subscription-Token": os.environ["BRAVE_API_KEY"], "Accept": "application/json"}, timeout=20)
@@ -93,6 +96,31 @@ def web_search(query: str) -> Dict:
         items = (r.json().get("web") or {}).get("results", [])
         return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("description") or ""), "date": i.get("age")} for i in items]}
     return {"error": "no web search provider is configured"}
+
+
+_gdelt_last = [0.0]
+
+
+def _gdelt(query: str) -> Dict:
+    """News articles from the last three months (GDELT DOC API: no key, about one request per 5 seconds).
+    Titles only, so the page has to be read before it is relied on."""
+    text = ""
+    for _ in range(2):
+        wait = _gdelt_last[0] + 8 - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            r = requests.get("https://api.gdeltproject.org/api/v2/doc/doc", timeout=40, params={
+                "query": query + " sourcelang:english", "mode": "artlist", "format": "json", "maxrecords": 10, "sort": "hybridrel"})
+        finally:
+            _gdelt_last[0] = time.monotonic()
+        text = r.text.strip()
+        if text.startswith("{"):
+            items = r.json().get("articles", [])
+            return {"results": [{"title": i.get("title"), "url": i.get("url"), "site": i.get("domain"), "date": (i.get("seendate") or "")[:8]} for i in items]}
+        if "limit requests" not in text:  # a query it cannot parse is answered in plain text
+            break
+    return {"error": text[:200] or f"HTTP {r.status_code}"}
 
 
 @register("research", "Ask a research service one specific, self-contained question (who said what, when and where a photo or "

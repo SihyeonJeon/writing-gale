@@ -3,7 +3,8 @@ Research loop for an open-weight model served behind an OpenAI-compatible chat e
 llama.cpp server, ...). The model has no built-in search: it asks for tools (see tools.py), this loop runs
 them and hands the results back, until the model answers or the step budget runs out.
 
-Environment: QWEN_BASE_URL (e.g. https://host/v1), QWEN_API_KEY (optional), QWEN_MODEL.
+Environment: QWEN_BASE_URL (e.g. https://host/v1), QWEN_API_KEY (optional), QWEN_MODEL, and optionally
+QWEN_WRITER_MODEL (the model name for the final structured answer, e.g. a LoRA adapter on the same server).
 """
 
 import json
@@ -25,7 +26,9 @@ TOKENS = {"calls": 0, "input": 0, "output": 0}  # per process, for cost reportin
 
 def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dict] = None) -> Dict:
     """One chat completion. With `schema`, the answer must be JSON matching it (guided decoding)."""
-    body: Dict = {"model": os.environ["QWEN_MODEL"], "messages": messages, "temperature": 0.2,
+    # The wording adapter, when one is served, writes the final answer; research stays with the base model.
+    model = (schema and os.getenv("QWEN_WRITER_MODEL")) or os.environ["QWEN_MODEL"]
+    body: Dict = {"model": model, "messages": messages, "temperature": 0.2,
                   "max_tokens": int(os.getenv("QWEN_MAX_TOKENS") or 2000),
                   # Reasoning tokens are most of the output; off unless QWEN_THINKING=1.
                   "chat_template_kwargs": {"enable_thinking": os.getenv("QWEN_THINKING") == "1"}}
