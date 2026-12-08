@@ -25,7 +25,10 @@ TOKENS = {"calls": 0, "input": 0, "output": 0}  # per process, for cost reportin
 
 def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dict] = None) -> Dict:
     """One chat completion. With `schema`, the answer must be JSON matching it (guided decoding)."""
-    body: Dict = {"model": os.environ["QWEN_MODEL"], "messages": messages, "temperature": 0.2}
+    body: Dict = {"model": os.environ["QWEN_MODEL"], "messages": messages, "temperature": 0.2,
+                  "max_tokens": int(os.getenv("QWEN_MAX_TOKENS") or 2000),
+                  # Reasoning tokens are most of the output; off unless QWEN_THINKING=1.
+                  "chat_template_kwargs": {"enable_thinking": os.getenv("QWEN_THINKING") == "1"}}
     if tool_specs:
         body["tools"] = tool_specs
     if schema:
