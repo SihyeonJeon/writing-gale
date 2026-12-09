@@ -9,6 +9,7 @@ QWEN_WRITER_MODEL (the model name for the final structured answer, e.g. a LoRA a
 
 import json
 import os
+import re
 from typing import Callable, Dict, List, Optional, Tuple
 
 import requests
@@ -72,10 +73,13 @@ def run(system: str, user: Dict, chat: Chat = http_chat, registry: Optional[Dict
     trace: List[Dict] = []
     for step in range(max_steps):
         last = step == max_steps - 1
-        msg = chat(messages, [] if last else specs)  # no tools on the last step: the model must answer
+        if last:  # no tools on the last step: the model must answer, and is told so
+            messages.append({"role": "user", "content": "No more tool calls are available. Write your findings now from what the tools returned."})
+        msg = chat(messages, [] if last else specs)
         calls = msg.get("tool_calls") or []
         if not calls:
-            return msg.get("content") or "", trace
+            # A tool call written out as text (the model asking for a tool it no longer has) is not a finding.
+            return re.sub(r"(?s)<tool_call>.*?(</tool_call>|$)", "", msg.get("content") or "").strip(), trace
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         for call in calls:
             name = call["function"]["name"]
@@ -84,6 +88,7 @@ def run(system: str, user: Dict, chat: Chat = http_chat, registry: Optional[Dict
                 result = registry[name].fn(**args) if name in registry else {"error": f"unknown tool {name}"}
             except Exception as e:  # a failed tool is reported to the model, not fatal
                 args, result = call["function"].get("arguments"), {"error": f"{type(e).__name__}: {e}"}
-            trace.append({"tool": name, "args": args, "urls": toolbox.urls_in(result), "error": result.get("error") if isinstance(result, dict) else None})
-            messages.append({"role": "tool", "tool_call_id": call.get("id", name), "content": json.dumps(result, ensure_ascii=False)[:MAX_TOOL_CHARS]})
+            text = json.dumps(result, ensure_ascii=False)[:MAX_TOOL_CHARS]
+            trace.append({"tool": name, "args": args, "urls": toolbox.urls_in(result), "error": result.get("error") if isinstance(result, dict) else None, "result": text})
+            messages.append({"role": "tool", "tool_call_id": call.get("id", name), "content": text})
     return "", trace

@@ -366,7 +366,7 @@ def research_post_and_write_note(
             trace.append({"stage": "critic", "round": round_, "verdict": critic_verdict})
             if not critic_verdict["submit"]:
                 failed = [c for c in critic_verdict.get("claim_checks", []) if not c["established"] or
-                          (c["kind"] in {"cause_or_intent", "absence"} and c["support_role"] != "primary_record")]
+                          (c["kind"] in {"cause_or_intent", "absence"} and c["support_role"] not in {"primary_record", "attributed_statement"})]
                 problems.append(
                     "Source verification failed: " + critic_verdict.get("reason", "") +
                     ". Remove unsupported assertions and retain the directly documented correction. " +

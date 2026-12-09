@@ -114,7 +114,7 @@ def critique(
     unsupported = [
         c for c in checks
         if not c["established"] or (
-            c["kind"] in {"cause_or_intent", "absence"} and c["support_role"] != "primary_record"
+            c["kind"] in {"cause_or_intent", "absence"} and c["support_role"] not in {"primary_record", "attributed_statement"}
         )
     ]
     if unsupported:

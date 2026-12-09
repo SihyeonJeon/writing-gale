@@ -46,9 +46,12 @@ def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[st
     findings, trace = "", []
     if search:
         findings, trace = loop.run(RESEARCH_SYSTEM, user, chat=lambda m, t: chat(m, t), registry=registry)
+    # The writer quotes sources word for word, so it gets what the tools returned, not only the summary of it.
+    returned = "\n\n".join(f'{t["tool"]} {json.dumps(t["args"], ensure_ascii=False)}:\n{t["result"][:3000]}' for t in trace if not t["error"])
     final_user = user if not search else loop.user_message(
         prompt + "\n\nFindings from your research (tools: " + ", ".join(sorted({t["tool"] for t in trace}) or ["none"]) + "):\n"
-        + (findings or "The research found nothing usable."), image_urls,
+        + (findings or "The research ended without a summary.")
+        + ("\n\nWhat the tools returned:\n" + returned if returned else ""), image_urls,
     )
     msg = chat([{"role": "system", "content": ANSWER_SYSTEM}, final_user], [], schema)
     result = _parse(msg.get("content") or "")
