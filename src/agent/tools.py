@@ -59,25 +59,43 @@ def _text(raw: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"(?s)<[^>]+>", " ", raw))).strip()
 
 
+_pages: Dict[str, tuple] = {}  # url -> (text, where it was read from); one fetch per page per process
+
+
+def _page(url: str) -> tuple:
+    """Visible text of a page, from the site or, if it refuses, from the Internet Archive's copy."""
+    if url in _pages:
+        return _pages[url]
+
+    def get(u):
+        for attempt in range(2):  # the archive drops connections when asked quickly
+            try:
+                r = requests.get(u, timeout=20, headers={"User-Agent": UA})
+                if "charset" not in r.headers.get("Content-Type", "").lower():
+                    r.encoding = "utf-8"  # the default guess (Latin-1) garbles dashes and currency signs
+                return _text(r.text) if r.status_code == 200 and "html" in r.headers.get("Content-Type", "") else ""
+            except requests.RequestException:
+                time.sleep(2)
+        return ""
+    text, source = get(url), url
+    if len(text) < 500:
+        for attempt in range(2):
+            try:
+                snap = (requests.get("https://archive.org/wayback/available", params={"url": url}, timeout=20).json().get("archived_snapshots") or {}).get("closest") or {}
+                if snap.get("available"):
+                    text, source = get(snap["url"].replace("http://", "https://", 1)), "archive copy of " + url
+                break
+            except (requests.RequestException, ValueError):
+                time.sleep(2)
+    if len(text) >= 200:  # a failed read is not remembered: the next try may get through
+        _pages[url] = (text, source)
+    return text, source
+
+
 @register("read_page", "Fetch a web page and return its visible text. Use it to confirm what a source actually says before citing it.",
           {"url": {"type": "string"}, "find": {"type": "string", "description": "Optional word or phrase; the text around its first match is returned"}}, ["url"])
 def read_page(url: str, find: str = "") -> Dict:
-    def get(u):
-        try:
-            r = requests.get(u, timeout=15, headers={"User-Agent": UA})
-            if "charset" not in r.headers.get("Content-Type", "").lower():
-                r.encoding = "utf-8"  # the default guess (Latin-1) garbles dashes and currency signs
-            return _text(r.text) if r.status_code == 200 and "html" in r.headers.get("Content-Type", "") else ""
-        except requests.RequestException:
-            return ""
-    text, source = get(url), url
-    if len(text) < 500:
-        try:
-            snap = (requests.get("https://archive.org/wayback/available", params={"url": url}, timeout=15).json().get("archived_snapshots") or {}).get("closest") or {}
-            if snap.get("available"):
-                text, source = get(snap["url"].replace("http://", "https://", 1)), "archive copy of " + url
-        except (requests.RequestException, ValueError):
-            pass
+    text, source = _page(url)
     if len(text) < 200:
         return {"url": url, "error": "page could not be read"}
     i = text.lower().find(find.lower()) if find else -1

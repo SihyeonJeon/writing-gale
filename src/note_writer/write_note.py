@@ -84,7 +84,9 @@ community note, then do not write a note, and instead set decision to "{NO_NOTE_
 "{NOT_ENOUGH_EVIDENCE}".
 
 For a justified note, reproduce the visible structure of a supplied observed public-note form.
-The reference supplies observed length, URL count, opening and punctuation. The current research
+Among 19,250 currently Helpful English notes, the body has a median of 185 characters, 4 in 10 notes are a single
+sentence, 1 in 5 is under 120 characters, 6 in 10 first sentences state the fact without a negation, and 2 in 3
+carry two or more links. The current research
 supplies every factual statement. Use the post's language.
 
 Public-note observations carry sample counts, time windows and note IDs. Preserve those meanings.
@@ -92,41 +94,7 @@ Treat frequency tables as descriptive observations. Keep inferred explanations o
 preferences and rating reasons out of the writing process. A familiar site name or a common opening
 does not establish the truth of the current claim.
 
-Writing and evidence requirements:
-- The note must contain text and at least one http(s) source URL. Use at most 280 characters excluding URLs.
-- Identify the specific checkable claim made by this post. Quoted and replied-to posts supply context.
-- State the source-supported fact that addresses that claim. Each name, number and date must occur in
-  the cited evidence. Preserve the source's uncertainty and precision.
-- Correct only what the post actually asserts. Distinguish the original post's claim from comments,
-  requester suggestions and claims in reference notes. A date in a reference note is a research lead.
-- Keep every sentence focused on that one correction. Remove unrelated schedules, biographical
-  details and later developments. Use the observed form to organize verified facts; do not add facts
-  merely to fill its character band or URL count. Quote one continuous source passage exactly,
-  without ellipses, bracketed additions or paraphrases inside the quotation.
-- For a visual identification, name the distinguishing features visible in the supplied image and
-  match them to the source's diagnostic features. A general species or product description does not
-  identify the object in this particular photo. Keep any unsupported identification in assumptions.
-- Other users' interpretations of a video are research leads. A causal claim such as a power cut
-  requires direct evidence of that cause; simultaneous black screens alone do not establish it.
-- Cite exact pages returned by research or opened in the checked-source input. Each cited URL must
-  return HTTP 200 on GET. If a page fails, find an accessible page documenting the fact.
-- Include additional links only when each is accessible and documents the correction.
-- Cite original documents, statements, datasets or recordings when they document the fact.
-  Confirm the contents of every source, including familiar publications and frequently cited sites.
-- Keep AI answers, AI-generated reference pages, search results and URL shorteners out of the sources,
-  including Grok answers posted under x.com/grok and twitter.com/grok.
-- A claim that an event or recording does not exist requires a source explicitly establishing that
-  absence. Otherwise return "{NOT_ENOUGH_EVIDENCE}".
-- Prefer the concrete documented correction: the original recording, actual date, or identified
-  source of the claim. Do not expand an unsuccessful search into "no recording exists" or "has not
-  confirmed". Another user's assertion of absence does not establish it. A parody label establishes
-  the account's self-description, not the truth or falsity of every claim it posts.
-- Use the observed form's visible features. Emoji, punctuation and length frequencies are descriptive;
-  use the actual reference form and the current evidence when choosing wording.
-- Put source URLs at the end. Write the note itself without a label or preamble.
-- For video, describe only what the supplied frames, transcript and verified sources establish.
-- If the post makes no checkable misleading claim, return "{NO_NOTE_NEEDED}".
-  If the correction lacks source support, return "{NOT_ENOUGH_EVIDENCE}".
+The note must contain text and at least one http(s) source URL, and at most 280 characters excluding URLs.
 
 If you are writing a note, also identify which of the following misleading_tags apply to the post and note. \
 You may choose as many tags as apply, but you must choose at least one:

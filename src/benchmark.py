@@ -12,6 +12,7 @@ the writer still runs without the files.
 """
 
 import json
+import random
 import math
 import os
 import re
@@ -174,6 +175,15 @@ def _patterns() -> dict:
     return json.loads(path.read_text())
 
 
+def _random_helpful(script: str, post_id: str, k: int = 8) -> List[Dict]:
+    """k Helpful notes in the post's script, not on this post; the same post always gets the same ones."""
+    idx = _index()
+    if idx is None:
+        return []
+    pool = [d for d in idx[0] if str(d["post_id"]) != post_id and "http" in d["text"] and script_group(d["text"]) == script]
+    return random.Random(post_id).sample(pool, k) if len(pool) >= k else []
+
+
 def observed_patterns_for_prompt(post_text: str, post_id: str = "") -> str:
     data = _patterns()
     if data.get("schema_version") != 1:
@@ -218,6 +228,11 @@ def observed_patterns_for_prompt(post_text: str, post_id: str = "") -> str:
                 f'- {host}: cited by {observation["helpful_notes"]:,} Helpful notes; '
                 f'{observation["notes"]:,} citing notes across all statuses.'
             )
+    # Helpful notes drawn at random carry the real spread of length and shape (4 in 10 are one sentence);
+    # one example per most-common form does not: those forms are all two or three sentences long.
+    drawn = _random_helpful(script, str(post_id))
+    if drawn:
+        return "\n".join(lines + [f'Observed note {d["id"]}, post {d["post_id"]}: {d["text"]}' for d in drawn]) + "\n"
     shown = 0
     shown_posts = {str(post_id)}
     for form in cohort["forms"]:

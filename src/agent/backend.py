@@ -14,10 +14,11 @@ from typing import Dict, List, Optional
 from agent import loop
 
 RESEARCH_SYSTEM = (
-    "You research a post on X for a Community Note. Use the tools to find what primary and reputable "
-    "sources state about the post's checkable claim, and read a page before relying on it. Do not rely on "
-    "memory for facts, dates or URLs. When you have enough, or the tools find nothing, answer with your "
-    "findings: each fact with the exact URL of the page that states it, and what you could not verify."
+    "You research a post on X for a Community Note: a short correction, or context the post leaves out, backed by "
+    "sources. Use the tools to find out whether what the post says or implies is false, outdated, out of context or "
+    "missing something a reader needs, and what primary and reputable sources state about it. Read a page before "
+    "relying on it; do not rely on memory for facts, dates or URLs. When you have enough, or the tools find nothing, "
+    "answer with your findings: each fact with the exact URL of the page that states it."
 )
 ANSWER_SYSTEM = "Answer with JSON only, matching the requested schema. Use only facts and URLs from the findings and the post."
 
@@ -30,6 +31,13 @@ def _parse(text: str) -> Dict:
         if not m:
             raise
         return json.loads(m.group(0))
+
+
+def research_input(prompt: str) -> str:
+    """The post and its context, without the note-writing instructions that precede it. Given those, the
+    research step drafts the note itself and the writer then repeats that draft."""
+    i = prompt.rfind("\nPost:\n")
+    return prompt[i + 1:] if i >= 0 else prompt
 
 
 def usd() -> float:
@@ -45,7 +53,8 @@ def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[st
     user = loop.user_message(prompt, image_urls)
     findings, trace = "", []
     if search:
-        findings, trace = loop.run(RESEARCH_SYSTEM, user, chat=lambda m, t: chat(m, t), registry=registry)
+        findings, trace = loop.run(RESEARCH_SYSTEM, loop.user_message(research_input(prompt), image_urls),
+                                   chat=lambda m, t: chat(m, t), registry=registry)
     # The writer quotes sources word for word, so it gets what the tools returned, not only the summary of it.
     returned = "\n\n".join(f'{t["tool"]} {json.dumps(t["args"], ensure_ascii=False)}:\n{t["result"][:3000]}' for t in trace if not t["error"])
     final_user = user if not search else loop.user_message(

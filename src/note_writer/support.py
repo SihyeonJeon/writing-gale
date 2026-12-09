@@ -45,7 +45,9 @@ def evidence_quote_problems(evidence: list[dict], pages: Optional[Dict[str, Opti
             problems.append(f"missing supporting source quote for {url}; quote the sentence establishing this fact")
             continue
         text = pages.get(url) if pages is not None else (None if _host(url) in UNREADABLE_HOSTS else page_text(url))
-        if text and len(text) >= 500 and _quote_normalized(quote) not in _quote_normalized(text):
+        # A quote that joins passages with "..." is on the page when each passage is.
+        parts = [q for q in (_quote_normalized(x) for x in re.split(r"\.{3,}|…", quote)) if len(q) >= 12]
+        if text and len(text) >= 500 and not all(q in _quote_normalized(text) for q in parts or [_quote_normalized(quote)]):
             problems.append(f"evidence quote is absent from {url}; open the page and use its exact supporting words")
     return problems
 
