@@ -357,12 +357,20 @@ def research_post_and_write_note(
             )
         # Rebuild from the original task and checked pages. Replaying the rejected assistant
         # ledger makes its unsupported claims and invented quotations input to the next draft.
-        repair_input = note_prompt + "\nStart a fresh draft from the original post and checked evidence.\n" + _repair_prompt(problems) + _source_context(
+        sources = _source_context(
             extract_urls(response["note_text"]) + seen_urls,
             response.get("post_claim", "") + " " + response["note_text"],
         )
+        # The open-weight model repairs by editing its own note against the pages' text, in one call.
+        # Sent back to research from scratch it wrote a longer note each time and rarely passed
+        # (1-5 of about 14 repairs per 40 posts, median length 180 -> 225-320 characters).
+        edit = os.getenv("LLM_BACKEND", "grok") == "qwen"
+        if edit:
+            repair_input = note_prompt + "\nYour note:\n" + response["note_text"] + "\n\n" + _repair_prompt(problems) + sources
+        else:
+            repair_input = note_prompt + "\nStart a fresh draft from the original post and checked evidence.\n" + _repair_prompt(problems) + sources
         try:
-            response = get_grok_search_json_response(repair_input, NOTE_RESPONSE_SCHEMA)
+            response = get_grok_search_json_response(repair_input, NOTE_RESPONSE_SCHEMA, search=not edit)
         except Exception as e:
             return finish(post=post_with_context, error=str(e), context_description=post_with_context_description)
         seen_urls += response.pop("_cited_urls", [])
