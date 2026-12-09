@@ -12,7 +12,17 @@ from typing import Dict, List, Tuple
 
 from data_models import PostWithContext
 
-FRESH_HALF_LIFE_H = 6.0
+# Share of notes that became Helpful, by the post's age when the note was written, relative to the best
+# band (191,269 English notes, public data of 2026-11-28: 0-1h 9.7%, 1-2h 11.6%, 2-4h 12.2%, 4-8h 11.5%,
+# 8-12h 10.1%, 12-24h 8.2%, 24h+ 7.2%). Age costs a third of the rate, not most of it.
+FRESH_BY_AGE_H = [(1, 0.80), (2, 0.95), (8, 1.00), (12, 0.83), (24, 0.67)]
+FRESH_OLDEST = 0.59
+
+
+def fresh_weight(age_h: float) -> float:
+    return next((w for limit, w in FRESH_BY_AGE_H if age_h < limit), FRESH_OLDEST)
+
+
 # Posts reach the eligible feed hours after they were posted (measured 2026-11-26: youngest 5h, median
 # 15h), so post age separates them poorly. What we control is how soon we act once a post shows up:
 # a post new to our feed counts double, fading to no boost with a 1-hour half-life. A first guess.
@@ -109,7 +119,7 @@ def score_post(
     )
 
     parts = {
-        "fresh": 0.5 ** (age / FRESH_HALF_LIFE_H),
+        "fresh": fresh_weight(age),
         "spread": math.log10(1 + velocity),
         "demand": math.log2(1 + requests),
         "media": MEDIA_BOOST if has_media else 1.0,
