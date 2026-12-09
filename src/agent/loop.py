@@ -29,9 +29,14 @@ def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dic
     # The wording adapter, when one is served, writes the final answer; research stays with the base model.
     model = (schema and os.getenv("QWEN_WRITER_MODEL")) or os.environ["QWEN_MODEL"]
     body: Dict = {"model": model, "messages": messages, "temperature": 0.2,
-                  "max_tokens": int(os.getenv("QWEN_MAX_TOKENS") or 2000),
-                  # Reasoning tokens are most of the output; off unless QWEN_THINKING=1.
-                  "chat_template_kwargs": {"enable_thinking": os.getenv("QWEN_THINKING") == "1"}}
+                  "max_tokens": int(os.getenv("QWEN_MAX_TOKENS") or 2000)}
+    thinking = os.getenv("QWEN_THINKING") == "1"  # reasoning tokens are most of the output; off by default
+    if "openrouter.ai" in os.environ["QWEN_BASE_URL"]:
+        body["reasoning"] = {"enabled": thinking}
+        if os.getenv("OPENROUTER_PROVIDERS"):  # e.g. "deepinfra,novita": keep to hosts that serve the open weights
+            body["provider"] = {"only": os.environ["OPENROUTER_PROVIDERS"].split(","), "allow_fallbacks": False}
+    else:
+        body["chat_template_kwargs"] = {"enable_thinking": thinking}
     if tool_specs:
         body["tools"] = tool_specs
     if schema:
