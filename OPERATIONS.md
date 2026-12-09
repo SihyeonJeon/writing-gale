@@ -15,6 +15,7 @@ timer only says "run now".
 | `WRITER_MODE` variable | What scheduled runs do |
 |---|---|
 | unset / `off` | exit at once, no API calls |
+| `observe` | read and log the feed only: post metrics and author counts at each read, no model calls |
 | `dry_run` | research and write notes, don't submit |
 | `live` | submit notes (test mode until `TEST_MODE=false`) |
 

@@ -142,6 +142,7 @@ def main(
     daily_cap: int = 0,
     daily_usd: float = 0.0,
     hourly_usd: float = 0.0,
+    observe: bool = False,
 ):
     """
     Get up to `num_posts` recent posts eligible for notes and write notes for them.
@@ -154,7 +155,7 @@ def main(
     """
     test_target = int(os.getenv("TEST_NOTE_TARGET") or 0)
     remaining_target = None
-    if test_mode and test_target and not dry_run:
+    if test_mode and test_target and not dry_run and not observe:
         # Refresh from X before spending, and include local submissions while X catches up.
         notes = outcomes.refresh(include_live=False)
         submitted_ids = {str(n["id"]) for n in notes}
@@ -171,7 +172,7 @@ def main(
 
     # A reached limit stops research, not the feed read: the feed is still fetched and logged (no LLM
     # cost) so we keep knowing when each post first appeared.
-    pause = ""
+    pause = "observe mode: the feed is read and logged, nothing is researched" if observe else ""
     if hourly_usd:
         spent_1h = ledger.usd_last_hours(1)
         print(f"Hourly budget ${hourly_usd:.2f}: ${spent_1h:.2f} spent in the last hour")
@@ -326,6 +327,7 @@ if __name__ == "__main__":
         "--daily-usd", type=float, default=float(os.getenv("DAILY_USD_CAP") or 0),
         help="Cap xAI spend over the last 24h across runs (0 = no limit)",
     )
+    parser.add_argument("--observe", action="store_true", help="Read and log the feed only; no research, no notes")
     args = parser.parse_args()
     _check_setup()
     main(
@@ -338,4 +340,5 @@ if __name__ == "__main__":
         daily_cap=args.daily_cap,
         daily_usd=args.daily_usd,
         hourly_usd=args.hourly_usd,
+        observe=args.observe,
     )

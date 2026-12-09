@@ -3,6 +3,7 @@ name: Note Writer
 # One switch controls the scheduled runs: the repository variable WRITER_MODE
 # (Settings > Secrets and variables > Actions > Variables, or `gh variable set WRITER_MODE --body <mode>`).
 #   off      scheduled runs exit at once and cost nothing (default when unset)
+#   observe  read and log the feed only (no model calls, no notes)
 #   dry_run  research and write notes but don't submit; results go to the ledger and log
 #   live     submit notes (test mode until TEST_MODE=false)
 # The switch is for the whole writer. Approving individual notes by hand is against the contest rules.
@@ -16,7 +17,7 @@ on:
       mode:
         description: "Run mode for this run only (use-variable = follow WRITER_MODE)"
         type: choice
-        options: [use-variable, dry_run, live]
+        options: [use-variable, observe, dry_run, live]
         default: use-variable
       num_posts:
         description: "Posts to research (blank = NUM_POSTS variable)"
@@ -45,7 +46,7 @@ jobs:
         run: |
           echo "mode=$MODE"
           case "$MODE" in
-            dry_run|live) echo "run=true" >> "$GITHUB_OUTPUT" ;;
+            dry_run|live|observe) echo "run=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "run=false" >> "$GITHUB_OUTPUT"
                echo "Writer is paused (WRITER_MODE=$MODE)." >> "$GITHUB_STEP_SUMMARY" ;;
           esac
@@ -125,6 +126,7 @@ jobs:
         run: |
           ARGS="--num-posts ${NUM_POSTS} --fetch 100 --concurrency ${NOTE_CONCURRENCY}"
           if [ "$MODE" = "dry_run" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "$MODE" = "observe" ]; then ARGS="$ARGS --dry-run --observe"; fi
           uv run src/main.py $ARGS
         env:
           NUM_POSTS: ${{ inputs.num_posts || vars.NUM_POSTS || '1' }}
