@@ -27,7 +27,8 @@ _page_cache: Dict[str, Optional[str]] = {}
 
 
 def _quote_normalized(text: str) -> str:
-    text = re.sub(r"\s+", " ", html.unescape(text).lower().replace("’", "'").replace("“", '"').replace("”", '"')).strip()
+    text = html.unescape(text).lower().replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    text = re.sub(r"\s+", " ", re.sub(r"[‐‑‒–—]", "-", text)).strip()
     # HTML text extraction inserts spaces at inline-tag boundaries, including before punctuation.
     text = re.sub(r"\s+([.,;:!?)}\]])", r"\1", text)
     return re.sub(r"([({\[])\s+", r"\1", text)
@@ -89,7 +90,9 @@ def _fetch_text(url: str, timeout: float) -> Optional[str]:
         ctype = r.headers.get("Content-Type", "")
         text = None
         if r.status_code == 200 and ("html" in ctype or "text/plain" in ctype):
-            raw = r.raw.read(MAX_BYTES, decode_content=True).decode(r.encoding or "utf-8", errors="replace")
+            # Without a declared charset, requests assumes Latin-1 and turns dashes and currency signs into noise.
+            enc = r.encoding if "charset" in ctype.lower() and r.encoding else "utf-8"
+            raw = r.raw.read(MAX_BYTES, decode_content=True).decode(enc, errors="replace")
             raw = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", raw)
             text = re.sub(r"\s+", " ", html.unescape(re.sub(r"(?s)<[^>]+>", " ", raw))).lower()
         r.close()

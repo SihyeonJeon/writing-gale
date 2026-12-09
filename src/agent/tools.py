@@ -65,6 +65,8 @@ def read_page(url: str, find: str = "") -> Dict:
     def get(u):
         try:
             r = requests.get(u, timeout=15, headers={"User-Agent": UA})
+            if "charset" not in r.headers.get("Content-Type", "").lower():
+                r.encoding = "utf-8"  # the default guess (Latin-1) garbles dashes and currency signs
             return _text(r.text) if r.status_code == 200 and "html" in r.headers.get("Content-Type", "") else ""
         except requests.RequestException:
             return ""

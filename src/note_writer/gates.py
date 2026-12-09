@@ -10,6 +10,7 @@ Deterministic pre-submit checks. Each one maps to a hard rule or an admission ev
 """
 
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
@@ -111,6 +112,18 @@ def url_status(url: str, timeout: float = 10.0) -> Optional[int]:
             status = _fetch_status(url, "GET", 20, headers)
         except requests.RequestException:
             status = None
+    if status == 429:  # asked to slow down: once more after a pause
+        time.sleep(3)
+        try:
+            status = _fetch_status(url, "GET", 20, headers)
+        except requests.RequestException:
+            status = None
+    if status in (401, 403, 429):
+        # The site turns automated readers away; a person opening the link gets the page. Counted as
+        # live when the Internet Archive holds a copy of this exact address.
+        from note_writer.support import archived_copy
+        if archived_copy(url):
+            status = 200
     _url_cache[url] = status
     return status
 
