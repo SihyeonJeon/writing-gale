@@ -150,6 +150,7 @@ jobs:
           QWEN_USD_PER_M_OUTPUT: ${{ vars.QWEN_USD_PER_M_OUTPUT }}
           SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           # Research service for the open-weight model (billed per task) and its daily task cap.
           HARNYX_API_KEY: ${{ secrets.HARNYX_API_KEY }}
           HARNYX_ARTIFACT_ID: ${{ vars.HARNYX_ARTIFACT_ID }}

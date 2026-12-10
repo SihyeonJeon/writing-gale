@@ -104,7 +104,7 @@ def read_page(url: str, find: str = "") -> Dict:
 
 
 @register("web_search", "Search the web. Returns titles, URLs and snippets. Read a page before citing it.",
-          {"query": {"type": "string"}}, ["query"], ready=lambda: os.getenv("SEARCH_PROVIDER") == "gdelt" or (os.getenv("SEARCH_PROVIDER") == "brave" and bool(os.getenv("BRAVE_API_KEY"))))
+          {"query": {"type": "string"}}, ["query"], ready=lambda: os.getenv("SEARCH_PROVIDER") == "gdelt" or bool(os.getenv({"brave": "BRAVE_API_KEY", "tavily": "TAVILY_API_KEY"}.get(os.getenv("SEARCH_PROVIDER", ""), "-"))))
 def web_search(query: str) -> Dict:
     provider = os.getenv("SEARCH_PROVIDER", "")
     if provider == "gdelt":
@@ -115,6 +115,12 @@ def web_search(query: str) -> Dict:
         r.raise_for_status()
         items = (r.json().get("web") or {}).get("results", [])
         return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("description") or ""), "date": i.get("age")} for i in items]}
+    if provider == "tavily":
+        r = requests.post("https://api.tavily.com/search", json={"query": query, "max_results": 8},
+                          headers={"Authorization": "Bearer " + os.environ["TAVILY_API_KEY"]}, timeout=30)
+        r.raise_for_status()
+        return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("content") or "")[:400], "date": i.get("published_date")}
+                            for i in r.json().get("results", [])]}
     return {"error": "no web search provider is configured"}
 
 

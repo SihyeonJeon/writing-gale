@@ -45,7 +45,7 @@ requires a fully automated writer.
 | Tool | Needs | Cost |
 |---|---|---|
 | `research` | `HARNYX_API_KEY`, `HARNYX_ARTIFACT_ID` | per task; `HARNYX_DAILY_TASKS` caps tasks per 24h |
-| `web_search` | `SEARCH_PROVIDER=brave`, `BRAVE_API_KEY` | per query |
+| `web_search` | `SEARCH_PROVIDER=brave` + `BRAVE_API_KEY`, or `SEARCH_PROVIDER=tavily` + `TAVILY_API_KEY` | per query |
 | `read_page` | nothing | none |
 | `x_search` | the X API login | per returned post |
 
