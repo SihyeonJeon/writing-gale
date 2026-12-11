@@ -176,3 +176,6 @@ jobs:
       - name: Report
         if: always() && steps.switch.outputs.run == 'true'
         run: uv run src/run_report.py >> "$GITHUB_STEP_SUMMARY"
+        env:
+          QWEN_BASE_URL: https://openrouter.ai/api/v1
+          QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}

@@ -5,12 +5,28 @@ Written to the GitHub Actions job summary; also handy locally.
 uv run src/run_report.py
 """
 
+import os
 from collections import Counter
+
+import requests
 
 import benchmark
 import ledger
 import outcomes
 from check_scores import admission_report
+
+
+def provider_usage() -> str:
+    """What the model provider itself has billed this API key (OpenRouter's key endpoint)."""
+    key, base = os.getenv("QWEN_API_KEY"), os.getenv("QWEN_BASE_URL", "")
+    if not key or "openrouter.ai" not in base:
+        return ""
+    try:
+        d = requests.get(base.rstrip("/") + "/key", headers={"Authorization": "Bearer " + key}, timeout=15).json()["data"]
+        return (f"; provider billed ${d['usage_daily']:.2f} today (UTC), ${d['usage_weekly']:.2f} this week, "
+                f"${d['usage']:.2f} in total" + (f", ${d['limit_remaining']:.2f} left under the key limit" if d.get("limit_remaining") is not None else ""))
+    except (requests.RequestException, KeyError, ValueError, TypeError):
+        return ""
 
 
 def report() -> str:
@@ -22,10 +38,10 @@ def report() -> str:
         "## Note writer",
         "",
         f"Last run: researched {last.get('processed', 0)}, submitted {last.get('submitted', 0)}, "
-        f"{last.get('llm_calls', 0)} Grok calls, ${last.get('llm_usd', 0)}"
+        f"{last.get('llm_calls', 0)} model calls, ${last.get('llm_usd', 0)}"
         + (f" ({last['reason']})" if last.get("reason") else ""),
         "",
-        f"Last 24h: {len(runs)} runs, ${ledger.usd_last_24h():.2f} xAI spend",
+        f"Last 24h: {len(runs)} runs, ${ledger.usd_last_24h():.2f} model spend (from token counts)" + provider_usage(),
         "",
         "| decision | posts |",
         "|---|---|",

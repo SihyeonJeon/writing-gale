@@ -1,4 +1,20 @@
-# Writing Agents for Community Notes: participant setup guide
+# Writing Agents for Community Notes
+
+## This writer
+
+The notes are researched and written by one language model: **Qwen3.8-27B** (open weights, 27B parameters),
+called through OpenRouter as `qwen/qwen3.8-27b`. The backend, model id and endpoint are fixed in
+[`.github/workflows/community_note_writer.yaml`](.github/workflows/community_note_writer.yaml) and are the
+default in the code. The model works with retrieval tools in `src/agent/` (web search, page reading, X search
+through the official API); speech in videos is transcribed locally with Whisper base (open weights, 74M
+parameters). No hosted closed model is called. [`OPERATIONS.md`](OPERATIONS.md) describes the pipeline.
+
+The rest of this file is the organizers' setup guide for the starter writer this repository began from. The
+starter used Grok through the xAI API; this writer does not.
+
+---
+
+# Participant setup guide
 
 Please see [https://wsdmcup2027.github.io/](https://wsdmcup2027.github.io/) for more information about the contest.
 
@@ -298,5 +314,5 @@ src/
     submit_note.py               submit a note
   note_writer/
     write_note.py                the prompt, the JSON schema, and the per-post logic  <- start here
-    llm_util.py                  the xAI Responses API call with web and X search
+    llm_util.py                  the model call (routes to the open-weight backend in src/agent)
 ```
