@@ -39,8 +39,12 @@ requires a fully automated writer.
 
 ## Open-weight model
 
-`LLM_BACKEND=qwen` sends every model call to an OpenAI-compatible endpoint serving an open-weight model
-(`QWEN_BASE_URL`, `QWEN_MODEL`, optional `QWEN_API_KEY`). The model researches with tools (`src/agent/`):
+The production writer uses one language model: **Qwen3.8-27B** (open weights, 27B parameters), called
+through OpenRouter as `qwen/qwen3.8-27b`. The model, the endpoint and the backend are fixed in
+`.github/workflows/community_note_writer.yaml` (`LLM_BACKEND: qwen`, `QWEN_MODEL`, `QWEN_BASE_URL`), not in
+repository variables, and `qwen` is the default in the code. Research, writing, repair and the critic pass
+all go to this model; no hosted closed model is called. Speech in videos is transcribed locally with
+Whisper base (open weights, 74M parameters). The model researches with tools (`src/agent/`):
 
 | Tool | Needs | Cost |
 |---|---|---|

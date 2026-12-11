@@ -139,16 +139,17 @@ jobs:
           DAILY_USD_CAP: ${{ vars.DAILY_USD_CAP || '5' }}
           HOURLY_USD_CAP: ${{ vars.HOURLY_USD_CAP || '0.4' }}
           TEST_MODE: ${{ vars.TEST_MODE || 'true' }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-          # Which model writes: "grok" (hosted) or "qwen" (open-weight model at QWEN_BASE_URL with the
-          # tools in src/agent). With "qwen" no hosted model is called.
-          LLM_BACKEND: ${{ vars.LLM_BACKEND || 'grok' }}
-          QWEN_BASE_URL: ${{ secrets.QWEN_BASE_URL }}
+          # Production model: Qwen3.8-27B (open weights, 27B parameters), served by OpenRouter. Every model
+          # call (research, writing, repair, critic) goes to this one model with the tools in src/agent.
+          # No other language model is called. These values are fixed here, not repository variables.
+          LLM_BACKEND: qwen
+          QWEN_MODEL: qwen/qwen3.8-27b
+          QWEN_BASE_URL: https://openrouter.ai/api/v1
           QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
-          QWEN_MODEL: ${{ vars.QWEN_MODEL }}
-          QWEN_USD_PER_M_INPUT: ${{ vars.QWEN_USD_PER_M_INPUT }}
-          QWEN_USD_PER_M_OUTPUT: ${{ vars.QWEN_USD_PER_M_OUTPUT }}
-          SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER }}
+          QWEN_USD_PER_M_INPUT: "0.06"
+          QWEN_USD_PER_M_OUTPUT: "1.96"
+          # Web search is a retrieval API (results only, no generated answers).
+          SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER || 'tavily' }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           # Research service for the open-weight model (billed per task) and its daily task cap.

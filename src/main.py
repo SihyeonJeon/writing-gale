@@ -33,7 +33,7 @@ def _xurl_error_details(exc: Exception) -> str:
 
 def _check_setup() -> None:
     """Fail early, with a clear message, on the most common setup problems."""
-    if os.getenv("LLM_BACKEND", "grok") == "qwen":
+    if os.getenv("LLM_BACKEND", "qwen") == "qwen":
         if not (os.getenv("QWEN_BASE_URL") and os.getenv("QWEN_MODEL")):
             sys.exit("LLM_BACKEND=qwen needs QWEN_BASE_URL and QWEN_MODEL (an OpenAI-compatible endpoint).")
         if harnyx.configured():

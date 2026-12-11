@@ -364,7 +364,7 @@ def research_post_and_write_note(
         # The open-weight model repairs by editing its own note against the pages' text, in one call.
         # Sent back to research from scratch it wrote a longer note each time and rarely passed
         # (1-5 of about 14 repairs per 40 posts, median length 180 -> 225-320 characters).
-        edit = os.getenv("LLM_BACKEND", "grok") == "qwen"
+        edit = os.getenv("LLM_BACKEND", "qwen") == "qwen"
         if edit:
             repair_input = note_prompt + "\nYour note:\n" + response["note_text"] + "\n\n" + _repair_prompt(problems) + sources
         else:

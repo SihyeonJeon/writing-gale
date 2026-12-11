@@ -107,7 +107,7 @@ def get_grok_search_json_response(
     matching `schema`. `history` is prior input/output turns for follow-up repair calls.
     The returned dict also has "_cited_urls": pages the search tools actually returned.
     """
-    if os.getenv("LLM_BACKEND", "grok") == "qwen":
+    if os.getenv("LLM_BACKEND", "qwen") == "qwen":
         # Open-weight model with our own tools (src/agent); no hosted model is called.
         from agent import backend
 
