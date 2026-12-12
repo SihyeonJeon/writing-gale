@@ -22,6 +22,9 @@ on:
       num_posts:
         description: "Posts to research (blank = NUM_POSTS variable)"
         default: ""
+      merge_state_from:
+        description: "Recovery only: cache key of an earlier state whose ledger is merged into the current one"
+        default: ""
   schedule:
     # Every 30 minutes, off the top of the hour (scheduled runs are delayed most at :00).
     - cron: "7,37 * * * *"
@@ -71,12 +74,28 @@ jobs:
       # data/ holds the ledger (posts already handled, spend, submissions) and cached note scores.
       # Kept in the Actions cache, which only this repo's workflows can read.
       - name: Restore writer state
+        id: state
         if: steps.switch.outputs.run == 'true'
         uses: actions/cache/restore@v4
         with:
           path: data
           key: writer-data-${{ github.run_id }}
           restore-keys: writer-data-
+
+      # Recovery: bring back the ledger of an earlier saved state and merge it with the current one.
+      - name: Set the current state aside
+        if: steps.switch.outputs.run == 'true' && inputs.merge_state_from != ''
+        run: mv data data_now && mkdir -p data
+      - name: Restore the earlier state
+        if: steps.switch.outputs.run == 'true' && inputs.merge_state_from != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: ${{ inputs.merge_state_from }}
+          fail-on-cache-miss: true
+      - name: Merge the two states
+        if: steps.switch.outputs.run == 'true' && inputs.merge_state_from != ''
+        run: python3 tools/merge_state.py data_now data && rm -rf data_now
 
       # Speech-to-text model for post videos (about 150 MB), downloaded once and reused.
       - name: Cache the transcription model
@@ -167,7 +186,8 @@ jobs:
           LOG_POST_TEXT: "0"
 
       - name: Save writer state
-        if: always() && steps.switch.outputs.run == 'true'
+        # Only after the state was restored: a run that stopped earlier has nothing to save.
+        if: always() && steps.switch.outputs.run == 'true' && steps.state.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: data
