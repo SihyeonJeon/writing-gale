@@ -184,7 +184,7 @@ def check_note(text: str, check_urls: bool = True, seen_urls: Optional[List[str]
     if n == 0:
         problems.append("note has no text besides URLs")
     if n > MAX_CHARS:
-        problems.append(f"note is {n} chars without URLs (max {MAX_CHARS})")
+        problems.append(f"note is {n} chars without URLs (max {MAX_CHARS}): it has to lose at least {n - MAX_CHARS} characters")
     if "#" in URL_RE.sub("", text):
         problems.append("note contains a hashtag")
     if PREFIX_RE.search(text):

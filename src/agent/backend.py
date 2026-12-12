@@ -66,4 +66,6 @@ def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[st
     result = _parse(msg.get("content") or "")
     result["_cited_urls"] = list(dict.fromkeys(u for t in trace for u in t["urls"]))
     result["_tool_trace"] = [{"tool": t["tool"], "args": t["args"], "error": t["error"]} for t in trace]
+    result["_tool_text"] = " ".join(t["result"] for t in trace if not t["error"])  # what the model was shown
+    result["_findings"] = findings[:4000]  # kept in the ledger, to trace why a post got no note
     return result

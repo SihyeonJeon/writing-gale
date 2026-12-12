@@ -146,15 +146,18 @@ def specifics(note_text: str) -> Tuple[List[str], List[str]]:
     return numbers, sorted(set(names))
 
 
-def unsupported_specifics(note_text: str, pages: Optional[Dict[str, Optional[str]]] = None) -> List[str]:
+def unsupported_specifics(note_text: str, pages: Optional[Dict[str, Optional[str]]] = None, also: str = "") -> List[str]:
     """Numbers and names in the note that are on none of the readable cited pages.
-    `pages` (url -> text or None) is for tests; by default the cited URLs are fetched."""
+    `pages` (url -> text or None) is for tests; by default the cited URLs are fetched.
+    `also` is other text the note may draw on: the post itself (a note restates its claim) and what the
+    research tools returned (X posts and video pages this check cannot open)."""
     urls = extract_urls(note_text)
     if pages is None:
         pages = {u: (None if _host(u) in UNREADABLE_HOSTS else page_text(u)) for u in urls}
     readable = " ".join(t for t in pages.values() if t)
     if len(readable) < MIN_TEXT_CHARS:
         return []
+    readable += " " + also.lower()
     digits_only = readable.replace(",", "")
     numbers, names = specifics(note_text)
     missing = [n for n in numbers if n not in digits_only]

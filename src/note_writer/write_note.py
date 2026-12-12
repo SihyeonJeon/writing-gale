@@ -270,6 +270,7 @@ def research_post_and_write_note(
         return finish(post=post_with_context, error=str(e), context_description=post_with_context_description)
     # Pages the model was shown count as pages it found.
     seen_urls: list[str] = list(response.pop("_cited_urls", [])) + candidate_urls
+    tool_text = response.pop("_tool_text", "")
 
     gate = None
     for round_ in range(MAX_REPAIR_ROUNDS + 1):
@@ -295,7 +296,7 @@ def research_post_and_write_note(
         problems += evidence_quote_problems(response.get("evidence", []))
         if not problems:
             # Only once the cheap checks pass: open the cited pages and look for the note's specifics.
-            missing = unsupported_specifics(response["note_text"])
+            missing = unsupported_specifics(response["note_text"], also=post_with_context_description + " " + tool_text)
             if missing:
                 problems.append(
                     "these names/numbers in the note are not on the pages it cites: " + ", ".join(missing[:8])
@@ -374,6 +375,7 @@ def research_post_and_write_note(
         except Exception as e:
             return finish(post=post_with_context, error=str(e), context_description=post_with_context_description)
         seen_urls += response.pop("_cited_urls", [])
+        tool_text += " " + response.pop("_tool_text", "")
 
 
     return finish(
