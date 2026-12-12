@@ -103,7 +103,7 @@ def read_page(url: str, find: str = "") -> Dict:
     return {"url": url, "read_from": source, "text": text[start : start + 4000], "found": (i >= 0) if find else None}
 
 
-@register("web_search", "Search the web. Returns titles, URLs and snippets. Read a page before citing it.",
+@register("web_search", "Search the web. Returns titles, URLs and snippets. Read a page before citing it. A post gets 5 searches.",
           {"query": {"type": "string"}}, ["query"], ready=lambda: os.getenv("SEARCH_PROVIDER") == "gdelt" or bool(os.getenv({"brave": "BRAVE_API_KEY", "tavily": "TAVILY_API_KEY"}.get(os.getenv("SEARCH_PROVIDER", ""), "-"))))
 def web_search(query: str) -> Dict:
     provider = os.getenv("SEARCH_PROVIDER", "")

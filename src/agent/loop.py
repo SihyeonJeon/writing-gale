@@ -17,6 +17,7 @@ import requests
 from agent import tools as toolbox
 
 MAX_STEPS = 8
+SEARCHES_PER_POST = int(os.getenv("SEARCHES_PER_POST") or 5)  # paid per query
 MAX_TOOL_CHARS = 6000  # per tool result handed back to the model
 
 Chat = Callable[[List[Dict], List[Dict]], Dict]  # (messages, tool specs) -> assistant message
@@ -85,7 +86,10 @@ def run(system: str, user: Dict, chat: Chat = http_chat, registry: Optional[Dict
             name = call["function"]["name"]
             try:
                 args = json.loads(call["function"].get("arguments") or "{}")
-                result = registry[name].fn(**args) if name in registry else {"error": f"unknown tool {name}"}
+                if name == "web_search" and sum(t["tool"] == "web_search" for t in trace) >= SEARCHES_PER_POST:
+                    result = {"error": f"the {SEARCHES_PER_POST} searches for this post are used; read the pages already found"}
+                else:
+                    result = registry[name].fn(**args) if name in registry else {"error": f"unknown tool {name}"}
             except Exception as e:  # a failed tool is reported to the model, not fatal
                 args, result = call["function"].get("arguments"), {"error": f"{type(e).__name__}: {e}"}
             text = json.dumps(result, ensure_ascii=False)[:MAX_TOOL_CHARS]
