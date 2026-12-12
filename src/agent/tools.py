@@ -39,6 +39,11 @@ class Tool:
 REGISTRY: Dict[str, Tool] = {}
 
 
+class SearchUnavailable(RuntimeError):
+    """The search provider refuses the key or the quota is used up. Research without search finds no
+    sources, so the post is left for a later run instead of being written off as unverifiable."""
+
+
 def register(name: str, description: str, properties: Dict, required: List[str], ready: Callable[[], bool] = lambda: True):
     def deco(fn):
         REGISTRY[name] = Tool(name, description, {"type": "object", "properties": properties, "required": required}, fn, ready)
@@ -112,12 +117,16 @@ def web_search(query: str) -> Dict:
     if provider == "brave":
         r = requests.get("https://api.search.brave.com/res/v1/web/search", params={"q": query, "count": 8},
                          headers={"X-Subscription-Token": os.environ["BRAVE_API_KEY"], "Accept": "application/json"}, timeout=20)
+        if r.status_code in (401, 402, 403):
+            raise SearchUnavailable(f"web search is unavailable (HTTP {r.status_code}): {r.text[:200]}")
         r.raise_for_status()
         items = (r.json().get("web") or {}).get("results", [])
         return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("description") or ""), "date": i.get("age")} for i in items]}
     if provider == "tavily":
         r = requests.post("https://api.tavily.com/search", json={"query": query, "max_results": 8},
                           headers={"Authorization": "Bearer " + os.environ["TAVILY_API_KEY"]}, timeout=30)
+        if r.status_code in (401, 402, 432, 433):  # key refused or plan quota used up
+            raise SearchUnavailable(f"web search is unavailable (HTTP {r.status_code}): {r.text[:200]}")
         r.raise_for_status()
         return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("content") or "")[:400], "date": i.get("published_date")}
                             for i in r.json().get("results", [])]}

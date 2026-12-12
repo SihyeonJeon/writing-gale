@@ -90,6 +90,8 @@ def run(system: str, user: Dict, chat: Chat = http_chat, registry: Optional[Dict
                     result = {"error": f"the {SEARCHES_PER_POST} searches for this post are used; read the pages already found"}
                 else:
                     result = registry[name].fn(**args) if name in registry else {"error": f"unknown tool {name}"}
+            except toolbox.SearchUnavailable:
+                raise
             except Exception as e:  # a failed tool is reported to the model, not fatal
                 args, result = call["function"].get("arguments"), {"error": f"{type(e).__name__}: {e}"}
             text = json.dumps(result, ensure_ascii=False)[:MAX_TOOL_CHARS]

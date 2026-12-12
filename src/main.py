@@ -64,6 +64,10 @@ def _worker(
         print(f"Post {post_with_context.post.post_id}: skipped before research ({reason})")
         return
     note_result: NoteResult = research_post_and_write_note(post_with_context)
+    if note_result.error and "web search is unavailable" in note_result.error:
+        print(f"Post {post_with_context.post.post_id}: {note_result.error}")
+        ledger.record(post_with_context.post.post_id, "error", error=note_result.error[:500], test_mode=test_mode)
+        return "search_down"
     if note_result.validation_trace:
         ledger.record(
             post_with_context.post.post_id, "research_completed", test_mode=test_mode,
@@ -274,13 +278,16 @@ def main(
                 return
             if max_usd and USAGE["usd"] >= max_usd:
                 return
+            if state.get("search_down"):
+                return
             if daily_cap and not dry_run and ledger.submitted_last_24h(test_mode=test_mode) >= daily_cap:
                 return
             state["started"] += 1
-        _worker(
+        if _worker(
             post, dry_run, test_mode,
             submit_guard=reserve_submission if remaining_target is not None else None,
-        )
+        ) == "search_down":
+            state["search_down"] = True  # stop starting posts: without search they would all be refused
 
     if concurrency > 1:
         with ThreadPoolExecutor(max_workers=concurrency) as executor:
