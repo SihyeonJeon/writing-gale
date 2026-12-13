@@ -125,7 +125,11 @@ def _worker(
                 f"on this post; moving on):\n{details}\n"
             )
             decision = "duplicate" if "already created a note" in details else "submit_error"
-            ledger.record(post_id, decision, error=details[:2000], note_text=note_text, misleading_tags=tags, test_mode=test_mode)
+            quota = "daily limit for writing notes" in details  # X's own limit, which moves with our results
+            ledger.record(post_id, "quota_reached" if quota else decision, error=details[:2000], note_text=note_text, misleading_tags=tags, test_mode=test_mode)
+            if quota:
+                print("".join(log_strings) + "\n")
+                return "search_down"  # stop starting posts: further notes could not be submitted either
     print("".join(log_strings) + "\n")
 
 
@@ -190,6 +194,8 @@ def main(
             pause = "daily cap reached"
         # Most researched posts end without a note, so research a few more than the notes left.
         num_posts = min(num_posts, max(remaining, 0) * 3)
+    if not pause and not dry_run and any(r.get("decision") == "quota_reached" for r in ledger.records_since(1)):
+        pause = "X's daily note limit was reached within the last hour"
     if pause:
         num_posts = 0
 
