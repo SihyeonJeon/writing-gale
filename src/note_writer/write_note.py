@@ -183,10 +183,12 @@ def _similar_notes_for_prompt(pwc: PostWithContext) -> str:
 
 
 MAX_REPAIR_ROUNDS = 1
-# Notes X later bucketed "High" scored above 0 on its evaluate endpoint; Medium and Low were below -1.8.
+# X buckets its evaluator score High / Medium / Low; on our test notes High scored 0.14 to 0.85, a Medium -1.86,
+# Lows -2.59 and -3.32. Live notes are held back only when they score in the Low range: whether a score between
+# there and 0 predicts a Helpful rating has not been measured, and the score is kept in the ledger to measure it.
 MIN_CLAIM_OPINION_SCORE = (
     max(-1.9, min(0.0, float(os.getenv("TEST_CLAIM_MIN_SCORE") or 0)))
-    if os.getenv("TEST_MODE", "true").lower() != "false" else 0.0
+    if os.getenv("TEST_MODE", "true").lower() != "false" else float(os.getenv("CLAIM_MIN_SCORE") or -2.5)
 )
 
 

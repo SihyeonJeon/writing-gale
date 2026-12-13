@@ -1,0 +1,28 @@
+# Aggregate analysis only: which feed signals go with a post later carrying a Helpful note.
+# Reads the saved writer state and the public Community Notes data; prints counts and coefficients.
+name: Fit selection signals
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Restore writer state (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: writer-data-none
+          restore-keys: writer-data-
+      - name: Fit
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          uv run --with scikit-learn --with numpy tools/fit_selection.py data/ledger.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
