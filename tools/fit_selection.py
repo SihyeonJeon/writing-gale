@@ -46,7 +46,7 @@ for line in open(sys.argv[1]):
         continue
     if r.get("decision") == "seen" and r.get("post_id") not in first:
         first[r["post_id"]] = r
-print(f"posts first seen in our feed: {len(first)}")
+print(f"posts first seen in our feed: {len(first)}, from {min(r['ts'] for r in first.values())[:10]} to {max(r['ts'] for r in first.values())[:10]}")
 
 notes_path, day = fetch("notes")
 note_post, noted = {}, {}
@@ -58,13 +58,15 @@ helpful = set()
 for r in rows(fetch("noteStatusHistory")[0]):
     if r["noteId"] in note_post and r["currentStatus"] == "CURRENTLY_RATED_HELPFUL":
         helpful.add(note_post[r["noteId"]])
-# Posts seen in the last 3 days before the data date have not had time to be rated.
-cut = datetime.combine(day, datetime.min.time(), timezone.utc) - timedelta(days=3)
+# Posts seen in the last days before the data date have not had time to be rated (second argument, default 2).
+cut = datetime.combine(day, datetime.min.time(), timezone.utc) - timedelta(days=float(sys.argv[2]) if len(sys.argv) > 2 else 2)
 posts = sorted((r for r in first.values() if datetime.fromisoformat(r["ts"]) < cut), key=lambda r: r["ts"])
 y = np.array([r["post_id"] in helpful for r in posts], dtype=int)
 print(f"public data of {day}; posts seen before {cut.date()}: {len(posts)}, with any note {sum(r['post_id'] in noted for r in posts)}, "
-      f"with a Helpful note {y.sum()} ({100 * y.mean():.1f}%)")
+      f"with a Helpful note {y.sum()} ({100 * y.mean() if len(y) else 0:.1f}%)")
 
+if len(posts) < 200 or y.sum() < 20:
+    raise SystemExit("too few rated posts to fit")
 lg = lambda v: math.log10(1 + max(0.0, float(v or 0)))
 def feats(r):
     m, a = r.get("post_public_metrics") or {}, r.get("author_public_metrics") or {}
