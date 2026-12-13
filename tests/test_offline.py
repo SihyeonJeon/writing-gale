@@ -280,7 +280,8 @@ class Prompts(unittest.TestCase):
         p = _get_prompt_for_note_writing("Post ID: 1", "\nEXAMPLES\n")
         self.assertIn("Post ID: 1", p)
         self.assertIn("EXAMPLES", p)
-        self.assertIn("NOT ENOUGH EVIDENCE", p)
+        self.assertIn("WRITE NOTE", p)
+        self.assertNotIn("do not write a note", p)
         self.assertIn("relies on", critic._prompt("post", "note", ["a guess"]))
 
 

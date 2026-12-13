@@ -78,11 +78,7 @@ def _get_prompt_for_note_writing(post_with_context_description: str, examples: s
 the post is potentially misleading. Use X search to look up the post by its Post ID, \
 including any images or video in it, and any quoted or replied-to post by its Post ID. \
 If the post is misleading and needs a community note, \
-then your decision should be "WRITE NOTE" and note_text should be the proposed community note itself. \
-If the post is not misleading, or does not contain any concrete fact-checkable claims, or there \
-is not strong enough evidence to write a well-supported \
-community note, then do not write a note, and instead set decision to "{NO_NOTE_NEEDED}" or \
-"{NOT_ENOUGH_EVIDENCE}".
+then your decision should be "WRITE NOTE" and note_text should be the proposed community note itself.
 
 For a justified note, reproduce the visible structure of a supplied observed public-note form.
 Among 19,250 currently Helpful English notes, the body has a median of 185 characters, 4 in 10 notes are a single
@@ -113,8 +109,7 @@ Before writing the note, fill in:
   quote from that page documenting the fact. The quote must establish the same claim, date and scope;
   a generic description cannot establish the identity or date of the post's specific media.
 - assumptions: anything the note relies on that no source states directly (inferences, guesses about intent, \
-what an unverified video shows). The note must not depend on any of these. If it would have to, decide \
-"{NOT_ENOUGH_EVIDENCE}".
+what an unverified video shows).
 
 - image_source_url: if the note says where the post's image or video really comes from, the cited page \
 that carries that same image or video (it will be compared with the post's image). Otherwise an empty string.
@@ -183,6 +178,10 @@ def _similar_notes_for_prompt(pwc: PostWithContext) -> str:
 
 
 MAX_REPAIR_ROUNDS = 1
+# A second model pass that researches the note again and can veto it. Off: on 120 posts that carry Helpful notes
+# it vetoed 12 of 91 drafts, and the notes written without it were as close to the people's notes on the same
+# posts as those written with it. The checks on length, links, quoted evidence and names/numbers always run.
+NOTE_REVIEW = os.getenv("NOTE_REVIEW") == "1"
 # X buckets its evaluator score High / Medium / Low; on our test notes High scored 0.14 to 0.85, a Medium -1.86,
 # Lows -2.59 and -3.32. Live notes are held back only when they score in the Low range: whether a score between
 # there and 0 predicts a Helpful rating has not been measured, and the score is kept in the ledger to measure it.
@@ -326,7 +325,7 @@ def research_post_and_write_note(
                 print(f"  {post_with_context.post.post_id}: {line}")
             problems += img_problems
         critic_verdict = None
-        if not problems:
+        if not problems and NOTE_REVIEW:
             try:
                 checked_sources = _source_context(extract_urls(response["note_text"]), response["note_text"])
                 critic_verdict = critique(

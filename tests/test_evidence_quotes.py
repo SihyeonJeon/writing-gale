@@ -30,6 +30,7 @@ class EvidenceQuotes(unittest.TestCase):
                 'image_check.check': ([], []),
             }.items():
                 stack.enter_context(patch('note_writer.write_note.' + name, return_value=value))
+            stack.enter_context(patch('note_writer.write_note.NOTE_REVIEW', True))
             stack.enter_context(patch('note_writer.gates.url_status', return_value=200))
             model = stack.enter_context(patch('note_writer.write_note.get_grok_search_json_response',
                                                side_effect=[draft, repaired]))

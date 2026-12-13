@@ -118,7 +118,7 @@ Vision web detection, capped at 30 calls a day and 900 per 30 days).
    the vision model; a different picture sends the note back.
 6. X's own ClaimOpinion evaluator scores the note (`POST /2/notes/evaluate`, no LLM cost). Below 0, the
    note gets the repair round or is dropped (live: below -2.5, the range X buckets as Low).
-7. The critic receives the same images/video frames, evidence ledger and checked sources. It verifies
+7. Only with `NOTE_REVIEW=1` (off by default): the critic receives the same images/video frames, evidence ledger and checked sources. It verifies
    factual support and alignment with the post's actual claim. Both checks must pass with no issues.
    Each assertion has a source-role check. Causes, intent and assertions of absence require a primary
    record; another user's interpretation does not establish them.
