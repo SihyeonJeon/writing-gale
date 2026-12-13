@@ -12,6 +12,7 @@ from note_writer import image_check, reverse_image
 from note_writer.media_search import describe_plan, query_plan
 from note_writer.support import evidence_quote_problems, page_text, source_excerpt, unsupported_specifics
 from note_writer.video import describe_for_prompt, inspect_video
+from agent import loop as agent_loop
 from benchmark import (
     cards_for_prompt, observed_patterns_for_prompt, similar_helpful_notes, source_observations_for_prompt,
 )
@@ -213,6 +214,7 @@ def research_post_and_write_note(
     post_with_context: PostWithContext,
 ) -> NoteResult:
     trace: list[dict] = []
+    agent_loop.start_post()
 
     def finish(**fields) -> NoteResult:
         return NoteResult(validation_trace=trace, **fields)

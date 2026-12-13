@@ -3,7 +3,7 @@ Tools the research model can call. Each is plain code or an ordinary API, not a 
 only model in the pipeline is the open-weight one.
 
   research     a research task on the Harnyx API: an answer with the pages it came from (billed per task)
-  web_search   a web search API (SEARCH_PROVIDER: brave, or gdelt for keyless news search)
+  web_search   a web search API (SEARCH_PROVIDER: brave, tavily, keenable, or gdelt for keyless news search)
   read_page    fetch a page and return its visible text (Internet Archive copy if the site refuses)
   x_search     recent posts on X through the official API (each returned post is billed by X)
 
@@ -109,7 +109,7 @@ def read_page(url: str, find: str = "") -> Dict:
 
 
 @register("web_search", "Search the web. Returns titles, URLs and snippets. Read a page before citing it. A post gets 5 searches.",
-          {"query": {"type": "string"}}, ["query"], ready=lambda: os.getenv("SEARCH_PROVIDER") == "gdelt" or bool(os.getenv({"brave": "BRAVE_API_KEY", "tavily": "TAVILY_API_KEY"}.get(os.getenv("SEARCH_PROVIDER", ""), "-"))))
+          {"query": {"type": "string"}}, ["query"], ready=lambda: os.getenv("SEARCH_PROVIDER") in ("gdelt", "keenable") or bool(os.getenv({"brave": "BRAVE_API_KEY", "tavily": "TAVILY_API_KEY"}.get(os.getenv("SEARCH_PROVIDER", ""), "-"))))
 def web_search(query: str) -> Dict:
     provider = os.getenv("SEARCH_PROVIDER", "")
     if provider == "gdelt":
@@ -130,6 +130,15 @@ def web_search(query: str) -> Dict:
         r.raise_for_status()
         return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("content") or "")[:400], "date": i.get("published_date")}
                             for i in r.json().get("results", [])]}
+    if provider == "keenable":  # works without a key (rate-limited per IP); a key raises the limit
+        key = os.getenv("KEENABLE_API_KEY")
+        r = requests.post("https://api.keenable.ai/v1/search" + ("" if key else "/public"), json={"query": query, "max_results": 8},
+                          headers={"X-Keenable-Title": "community-note-writer", **({"Authorization": "Bearer " + key} if key else {})}, timeout=30)
+        if r.status_code in (401, 402, 403, 429):
+            raise SearchUnavailable(f"web search is unavailable (HTTP {r.status_code}): {r.text[:200]}")
+        r.raise_for_status()
+        return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("snippet") or i.get("description") or "")[:600],
+                             "date": (i.get("published_at") or "")[:10]} for i in r.json().get("results", [])]}
     return {"error": "no web search provider is configured"}
 
 

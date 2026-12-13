@@ -9,6 +9,7 @@ QWEN_WRITER_MODEL (the model name for the final structured answer, e.g. a LoRA a
 
 import json
 import os
+import threading
 import re
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -24,19 +25,30 @@ Chat = Callable[[List[Dict], List[Dict]], Dict]  # (messages, tool specs) -> ass
 
 
 TOKENS = {"calls": 0, "input": 0, "output": 0}  # per process, for cost reporting
+HOSTS: Dict[str, int] = {}  # calls per hosting provider, when the endpoint names it
+_post = threading.local()  # one post per worker thread: its searches are counted across draft, repair and review
+
+
+def start_post() -> None:
+    _post.searches = 0
 
 
 def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dict] = None) -> Dict:
     """One chat completion. With `schema`, the answer must be JSON matching it (guided decoding)."""
     # The wording adapter, when one is served, writes the final answer; research stays with the base model.
     model = (schema and os.getenv("QWEN_WRITER_MODEL")) or os.environ["QWEN_MODEL"]
-    body: Dict = {"model": model, "messages": messages, "temperature": 0.2,
-                  "max_tokens": int(os.getenv("QWEN_MAX_TOKENS") or 2000)}
     thinking = os.getenv("QWEN_THINKING") == "1"  # reasoning tokens are most of the output; off by default
+    # Sampling as the Qwen3.8-27B model card gives it for each mode; lower temperatures loop on long inputs.
+    sampling = ({"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0} if thinking
+                else {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5})
+    body: Dict = {"model": model, "messages": messages, **sampling,
+                  "max_tokens": int(os.getenv("QWEN_MAX_TOKENS") or 2000)}
     if "openrouter.ai" in os.environ["QWEN_BASE_URL"]:
         body["reasoning"] = {"enabled": thinking}
-        if os.getenv("OPENROUTER_PROVIDERS"):  # e.g. "deepinfra,novita": keep to hosts that serve the open weights
-            body["provider"] = {"only": os.environ["OPENROUTER_PROVIDERS"].split(","), "allow_fallbacks": False}
+        # Hosts that serve the weights at 8 bits or more; 4-bit hosts are left out.
+        body["provider"] = {"quantizations": (os.getenv("OPENROUTER_QUANTIZATIONS") or "fp8,fp16,bf16").split(",")}
+        if os.getenv("OPENROUTER_PROVIDERS"):  # e.g. "deepinfra,novita"
+            body["provider"].update({"only": os.environ["OPENROUTER_PROVIDERS"].split(","), "allow_fallbacks": False})
     else:
         body["chat_template_kwargs"] = {"enable_thinking": thinking}
     if tool_specs:
@@ -51,6 +63,9 @@ def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dic
     data = r.json()
     usage = data.get("usage") or {}
     TOKENS["calls"] += 1
+    if data.get("provider"):
+        HOSTS[data["provider"]] = HOSTS.get(data["provider"], 0) + 1
+    data["choices"][0]["message"]["_host"] = data.get("provider")
     TOKENS["input"] += usage.get("prompt_tokens") or 0
     TOKENS["output"] += usage.get("completion_tokens") or 0
     return data["choices"][0]["message"]
@@ -86,9 +101,11 @@ def run(system: str, user: Dict, chat: Chat = http_chat, registry: Optional[Dict
             name = call["function"]["name"]
             try:
                 args = json.loads(call["function"].get("arguments") or "{}")
-                if name == "web_search" and sum(t["tool"] == "web_search" for t in trace) >= SEARCHES_PER_POST:
+                if name == "web_search" and getattr(_post, "searches", 0) >= SEARCHES_PER_POST:
                     result = {"error": f"the {SEARCHES_PER_POST} searches for this post are used; read the pages already found"}
                 else:
+                    if name == "web_search":
+                        _post.searches = getattr(_post, "searches", 0) + 1
                     result = registry[name].fn(**args) if name in registry else {"error": f"unknown tool {name}"}
             except toolbox.SearchUnavailable:
                 raise

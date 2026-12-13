@@ -51,10 +51,16 @@ def usd() -> float:
 def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[str]] = None, search: bool = True,
                          chat=loop.http_chat, registry=None) -> Dict:
     user = loop.user_message(prompt, image_urls)
-    findings, trace = "", []
+    findings, trace, hosts = "", [], []
+
+    def research_chat(m, t):
+        msg = chat(m, t)
+        hosts.append(msg.get("_host"))
+        return msg
+
     if search:
         findings, trace = loop.run(RESEARCH_SYSTEM, loop.user_message(research_input(prompt), image_urls),
-                                   chat=lambda m, t: chat(m, t), registry=registry)
+                                   chat=research_chat, registry=registry)
     # The writer quotes sources word for word, so it gets what the tools returned, not only the summary of it.
     returned = "\n\n".join(f'{t["tool"]} {json.dumps(t["args"], ensure_ascii=False)}:\n{t["result"][:3000]}' for t in trace if not t["error"])
     final_user = user if not search else loop.user_message(
@@ -68,4 +74,5 @@ def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[st
     result["_tool_trace"] = [{"tool": t["tool"], "args": t["args"], "error": t["error"]} for t in trace]
     result["_tool_text"] = " ".join(t["result"] for t in trace if not t["error"])  # what the model was shown
     result["_findings"] = findings[:4000]  # kept in the ledger, to trace why a post got no note
+    result["_hosts"] = hosts + [msg.get("_host")]  # which host served each call, the answer last
     return result
