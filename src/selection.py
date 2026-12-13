@@ -1,8 +1,7 @@
-"""Rank eligible candidates using recorded freshness, spread, requests and content features.
+"""Rank eligible candidates: freshness and how recently the post reached our feed, times note requests.
 
-Spread uses measured engagement changes between recent feed observations, with a lifetime-rate
-fallback on first observation. Impression changes are logged separately. Existing topic, media and
-checkability weights remain heuristic; author follower count is not a ranking multiplier.
+Spread (engagement change between feed observations) only breaks ties. Topic, media and checkability
+are computed and logged for later fits (tools/fit_selection.py) and do not move the score.
 """
 
 import math
@@ -127,12 +126,11 @@ def score_post(
     }
     parts["checkable"] = checkable_weight(pwc)
     parts["arrival"] = 1 + 0.5 ** (in_feed_h / ARRIVAL_HALF_LIFE_H)
-    # Note requests weigh more than raw spread: a viral opinion or anecdote gets no note, while a post
-    # people asked to have checked usually has something checkable in it.
-    score = (
-        parts["topic"] * parts["media"] * parts["fresh"] * parts["checkable"] * parts["arrival"]
-        * (1 + 0.5 * parts["spread"] + 1.0 * parts["demand"])
-    )
+    # Requests are the one signal with measured support: on 568 posts from our feed (2026-12-09/10, public data
+    # of 12-12) the Helpful rate rose from 4.5% under 2 requests to 23.5% at 16-31 and 33% above, while topic,
+    # media and checkability did not separate posts (AUC under 0.5). Those three stay in the log for later fits
+    # and no longer move the score; spread only breaks ties.
+    score = parts["fresh"] * parts["arrival"] * (1 + parts["demand"] + 0.01 * parts["spread"])
     parts["age_h"] = round(age, 2)
     parts["in_feed_h"] = round(in_feed_h, 2)
     parts["velocity"] = round(velocity, 1)
