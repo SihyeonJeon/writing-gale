@@ -2,7 +2,6 @@
 Tools the research model can call. Each is plain code or an ordinary API, not a language model, so the
 only model in the pipeline is the open-weight one.
 
-  research     a research task on the Harnyx API: an answer with the pages it came from (billed per task)
   web_search   a web search API (SEARCH_PROVIDER: brave, tavily, keenable, or gdelt for keyless news search)
   read_page    fetch a page and return its visible text (Internet Archive copy if the site refuses)
   x_search     recent posts on X through the official API (each returned post is billed by X)
@@ -165,22 +164,6 @@ def _gdelt(query: str) -> Dict:
         if "limit requests" not in text:  # a query it cannot parse is answered in plain text
             break
     return {"error": text[:200] or f"HTTP {r.status_code}"}
-
-
-@register("research", "Ask a research service one specific, self-contained question (who said what, when and where a photo or "
-          "video is from, what a record or dataset states). It searches and reads the web and returns an answer with source "
-          "pages and excerpts. Each call is billed, so put everything you need to know in one question.",
-          {"question": {"type": "string"}}, ["question"], ready=lambda: _harnyx().configured())
-def research(question: str) -> Dict:
-    import ledger
-    return _harnyx().research(question, tasks_last_24h=ledger.research_tasks_last_24h)
-
-
-def _harnyx():
-    from agent import harnyx
-    return harnyx
-
-
 @register("x_search", "Search posts on X from the last 7 days (official API). Use sparingly: for the original of a clip or quote, or what an official account posted.",
           {"query": {"type": "string", "description": "X search syntax, e.g. from:nasa moon"}}, ["query"])
 def x_search(query: str) -> Dict:

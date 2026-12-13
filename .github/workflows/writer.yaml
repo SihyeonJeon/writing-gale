@@ -6,7 +6,7 @@ name: Note Writer
 #   observe  read and log the feed only (no model calls, no notes)
 #   dry_run  research and write notes but don't submit; results go to the ledger and log
 #   live     submit notes (test mode until TEST_MODE=false)
-# The switch is for the whole writer. Approving individual notes by hand is against the contest rules.
+# The switch is for the whole writer; notes are never approved one by one.
 #
 # Other variables (all optional): NUM_POSTS (posts researched per run, default 3), DAILY_NOTE_CAP
 # (default 10), MAX_USD_PER_RUN (default 0.5), DAILY_USD_CAP (default 5), TEST_MODE (default true).
@@ -171,11 +171,6 @@ jobs:
           SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER || 'tavily' }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-          # Research service for the open-weight model (billed per task) and its daily task cap.
-          HARNYX_API_KEY: ${{ secrets.HARNYX_API_KEY }}
-          HARNYX_ARTIFACT_ID: ${{ vars.HARNYX_ARTIFACT_ID }}
-          HARNYX_DAILY_TASKS: ${{ vars.HARNYX_DAILY_TASKS }}
-          REQUIRE_BONUS: ${{ vars.REQUIRE_BONUS }}
           # When a run may start the model (see src/dispatch.py); all unset = every run researches.
           WAKE_SCORE: ${{ vars.WAKE_SCORE }}
           WAKE_QUEUE: ${{ vars.WAKE_QUEUE }}

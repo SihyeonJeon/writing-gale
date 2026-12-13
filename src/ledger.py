@@ -98,11 +98,6 @@ def usd_last_hours(hours: float) -> float:
     return sum(float(r.get("llm_usd") or 0) for r in records_since(hours) if r.get("decision") == "run_summary")
 
 
-def research_tasks_last_24h() -> int:
-    """Billed research-service tasks over the last 24h, from the per-run summaries."""
-    return sum(int(r.get("research_tasks") or 0) for r in records_since(24) if r.get("decision") == "run_summary")
-
-
 def last_research_run() -> datetime | None:
     """When a run last researched at least one post."""
     times = [r["ts"] for r in records_since(48) if r.get("decision") == "run_summary" and r.get("processed")]

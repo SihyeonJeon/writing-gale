@@ -1,11 +1,11 @@
 # Running the writer
 
-The writer runs on GitHub Actions (`.github/workflows/community_note_writer.yaml`), every 5 minutes. Each run reads the feed (X API, no LLM
+The writer runs on GitHub Actions (`.github/workflows/writer.yaml`), every 5 minutes. Each run reads the feed (X API, no LLM
 cost) and researches at most one post, the highest-ranked one not handled yet.
 
 GitHub's own `schedule` trigger proved unreliable (3 runs in 19 hours for a `7,37 * * * *` cron), so an
 outside timer starts the workflow through the `workflow_dispatch` API every 5 minutes; the cron stays as a
-fallback. Any always-on machine works: one `curl -X POST .../actions/workflows/community_note_writer.yaml/dispatches`
+fallback. Any always-on machine works: one `curl -X POST .../actions/workflows/writer.yaml/dispatches`
 with a token that has Actions write access to this repo only. The script and systemd units are in
 `tools/trigger/`. Everything that selects posts and writes notes runs from this repository on Actions; the
 timer only says "run now".
@@ -23,8 +23,8 @@ timer only says "run now".
 gh variable set WRITER_MODE --body dry_run   # or live / off
 ```
 
-The switch pauses or resumes the whole writer. Notes are never approved one by one: the contest
-requires a fully automated writer.
+The switch pauses or resumes the whole writer. Notes are never approved one by one: the
+writer is fully automated.
 
 ## Limits (repository variables, all optional)
 
@@ -32,30 +32,27 @@ requires a fully automated writer.
 |---|---|---|
 | `NUM_POSTS` | 1 | posts researched per run |
 | `DAILY_NOTE_CAP` | 10 | notes submitted per rolling 24h |
-| `MAX_USD_PER_RUN` | 0.5 | xAI spend per run (checked before each post) |
-| `DAILY_USD_CAP` | 5 | xAI spend per rolling 24h |
-| `HOURLY_USD_CAP` | 0.4 | xAI spend per rolling hour, spreads the daily budget over the day |
+| `MAX_USD_PER_RUN` | 0.5 | model spend per run (checked before each post) |
+| `DAILY_USD_CAP` | 5 | model spend per rolling 24h |
+| `HOURLY_USD_CAP` | 0.4 | model spend per rolling hour, spreads the daily budget over the day |
 | `TEST_MODE` | true | set to `false` only after admission |
 
 ## Open-weight model
 
 The production writer uses one language model: **Qwen3.8-27B** (open weights, 27B parameters), called
 through OpenRouter as `qwen/qwen3.8-27b`. The model, the endpoint and the backend are fixed in
-`.github/workflows/community_note_writer.yaml` (`LLM_BACKEND: qwen`, `QWEN_MODEL`, `QWEN_BASE_URL`), not in
+`.github/workflows/writer.yaml` (`LLM_BACKEND: qwen`, `QWEN_MODEL`, `QWEN_BASE_URL`), not in
 repository variables, and `qwen` is the default in the code. Research, writing, repair and the critic pass
 all go to this model; no hosted closed model is called. Speech in videos is transcribed locally with
 Whisper base (open weights, 74M parameters). The model researches with tools (`src/agent/`):
 
 | Tool | Needs | Cost |
 |---|---|---|
-| `research` | `HARNYX_API_KEY`, `HARNYX_ARTIFACT_ID` | per task; `HARNYX_DAILY_TASKS` caps tasks per 24h |
 | `web_search` | `SEARCH_PROVIDER=brave` + `BRAVE_API_KEY`, or `SEARCH_PROVIDER=tavily` + `TAVILY_API_KEY` | per query |
 | `read_page` | nothing | none |
 | `x_search` | the X API login | per returned post |
 
-A tool whose service is not configured is not offered to the model. At start the run prints which
-open-weight bonus lists the research artifact is on; `REQUIRE_BONUS=active` (or `total`) stops the run if it
-is not on that list.
+A tool whose service is not configured is not offered to the model.
 
 A self-hosted GPU costs money from the moment it starts, so the feed is read every run but the model is
 started only when one of these holds (`src/dispatch.py`; all unset = every run researches):
@@ -150,7 +147,7 @@ inputs, and run the same cached cases again. Preview results do not enter the su
 Repair input is rebuilt from the original task, measured failures and checked source passages; the
 rejected assistant draft and its evidence ledger are not replayed as conversation history.
 
-Contest submissions continue to use the assigned contest feed. Author observations can inform
+Notes are written only for posts in the writer's assigned API feed. Author observations can inform
 prioritization within that feed; following an author's account does not add its posts to that feed.
 
 GitHub disables scheduled workflows in public repos after 60 days without commits; push something

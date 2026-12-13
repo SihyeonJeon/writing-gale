@@ -15,7 +15,7 @@ that states only what the evidence states. Research, tool use and image reading 
 | | |
 |---|---|
 | Source | PUBHEALTH (Kotonya and Toni, 2020), MIT license, from the Hugging Face dataset `ImperialCollegeLondon/health_fact` |
-| X data | None. No posts, Community Notes or ratings (contest rule: no training on X content) |
+| X data | None. No posts, Community Notes or ratings (no training on X content) |
 | Built by | `train/build_dataset.py` -> `train/data/{train,val}.jsonl` (not committed, rebuilt on demand) |
 | Kept rows | label false / mixture / unproven; explanation 60-400 characters; at least one source link; no mention of Twitter, tweets or x.com |
 | Size | 827 training, 107 validation examples (of 9,832 / 1,225) |

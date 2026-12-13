@@ -1,7 +1,7 @@
 """
 Deterministic pre-submit checks. Each one maps to a hard rule or an admission evaluator:
 
-- length:      1-280 chars, URLs not counted (contest rule). Whether the API counts URLs is
+- length:      1-280 chars, URLs not counted (the program's rule). Whether the API counts URLs is
                unverified; a rejection shows up as a submit error in the ledger.
 - has_url:     the API rejects notes without an http(s) URL
 - url_live:    UrlValidity evaluator wants >= 95% of notes with every link returning HTTP 200

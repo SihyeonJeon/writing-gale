@@ -178,7 +178,7 @@ def rank_posts(
                               (observations or {}).get(str(p.post.post_id)))
         ranked.append((p, s, parts))
     # Fresh posts first. The feed holds posts for days (2026-12-12: 720 of 900 older than 48 hours), and
-    # notes written on older posts become Helpful less often (rates above; the organizers advise under
+    # notes written on older posts become Helpful less often (rates above; X's guidance for note writers is under
     # 8 hours). Older posts are reached only when no fresher one is left.
     ranked.sort(key=lambda t: (age_band(t[2]["age_h"]), -t[1]))
     return ranked

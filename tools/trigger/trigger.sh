@@ -8,7 +8,7 @@
 set -euo pipefail
 TOKEN_FILE="$HOME/.config/writing-gale/token"
 REPO="${WRITER_REPO:?set WRITER_REPO to owner/name}"
-WORKFLOW="community_note_writer.yaml"
+WORKFLOW="writer.yaml"
 if [ ! -s "$TOKEN_FILE" ]; then echo "no token at $TOKEN_FILE; nothing to do"; exit 0; fi
 code=$(curl -sS -o /tmp/writing-gale-trigger.out -w '%{http_code}' --max-time 30 -X POST \
   -H "Authorization: Bearer $(cat "$TOKEN_FILE")" \
