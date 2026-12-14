@@ -48,6 +48,35 @@ for line in open(sys.argv[1]):
         first[r["post_id"]] = r
 print(f"posts first seen in our feed: {len(first)}, from {min(r['ts'] for r in first.values())[:10]} to {max(r['ts'] for r in first.values())[:10]}")
 
+# Supply and feed delay, from every post first seen (no outcome needed).
+from collections import Counter, defaultdict
+ages = sorted(float(r.get("age_h") or 0) for r in first.values())
+q = lambda f: ages[min(len(ages) - 1, int(f * len(ages)))]
+print(f"post age when it first reached our feed, h: p10 {q(.1):.1f}, p25 {q(.25):.1f}, median {q(.5):.1f}, p75 {q(.75):.1f}, p90 {q(.9):.1f}")
+req_of = lambda r: 2 ** float(r.get("demand") or 0) - 1
+bands = [2, 4, 8, 16, 32]
+per_day = defaultdict(Counter)
+per_hour = Counter()
+for r in first.values():
+    if float(r.get("age_h") or 0) >= 8:
+        continue
+    day_, n = r["ts"][:10], req_of(r)
+    per_day[day_]["under 8h"] += 1
+    for b in bands:
+        if n >= b - 0.01:
+            per_day[day_][b] += 1
+    if n >= 8 - 0.01:
+        per_hour[int(r["ts"][11:13])] += 1
+print("posts under 8h old when first seen, per UTC day, by note requests at first sight (>=):")
+print("  day          under8h " + " ".join(f"{b:>5}" for b in bands))
+for day_ in sorted(per_day):
+    c = per_day[day_]
+    print(f"  {day_}  {c['under 8h']:>7} " + " ".join(f"{c[b]:>5}" for b in bands))
+print("posts with >=8 requests under 8h, by UTC hour first seen: " + ", ".join(f"{h}:{per_hour[h]}" for h in range(24)))
+authors = Counter(r.get("author_id") for r in first.values() if r.get("author_id"))
+print(f"authors: {len(authors)}; seen 2+ times {sum(1 for v in authors.values() if v >= 2)}, 5+ times {sum(1 for v in authors.values() if v >= 5)}; "
+      f"posts from 5+ authors {sum(v for v in authors.values() if v >= 5)} of {len(first)}")
+
 notes_path, day = fetch("notes")
 note_post, noted = {}, {}
 for r in rows(notes_path):
@@ -65,6 +94,20 @@ y = np.array([r["post_id"] in helpful for r in posts], dtype=int)
 print(f"public data of {day}; posts seen before {cut.date()}: {len(posts)}, with any note {sum(r['post_id'] in noted for r in posts)}, "
       f"with a Helpful note {y.sum()} ({100 * y.mean() if len(y) else 0:.1f}%)")
 
+# Does an author's earlier record predict the next post? Counted only from that author's earlier posts.
+prev = defaultdict(lambda: [0, 0])
+auth_prior, auth_seen = [], []
+for r, lab in zip(posts, y):
+    a = prev[r.get("author_id")]
+    auth_prior.append(a[1] / a[0] if a[0] else -1); auth_seen.append(a[0])
+    a[0] += 1; a[1] += int(lab)
+auth_prior, auth_seen = np.array(auth_prior), np.array(auth_seen)
+for lo, hi, label in [(0, 1, "author not seen before"), (1, 1e9, "author seen before")]:
+    sel = (auth_seen >= lo) & (auth_seen < hi)
+    if sel.sum(): print(f"  {label}: {sel.sum()} posts, {100 * y[sel].mean():.1f}% Helpful")
+sel = auth_seen >= 1
+for cond, label in [(auth_prior[sel] > 0, "author had a Helpful-noted post before"), (auth_prior[sel] == 0, "author had none before")]:
+    if cond.sum(): print(f"  {label}: {cond.sum()} posts, {100 * y[sel][cond].mean():.1f}% Helpful")
 if len(posts) < 200 or y.sum() < 20:
     raise SystemExit("too few rated posts to fit")
 lg = lambda v: math.log10(1 + max(0.0, float(v or 0)))
