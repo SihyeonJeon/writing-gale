@@ -88,6 +88,14 @@ def submitted_last_24h(test_mode: bool) -> int:
     )
 
 
+def submitted_last_hours(hours: float, test_mode: bool) -> int:
+    """Notes submitted in the last `hours` in this mode (for spreading the daily cap over the day)."""
+    return sum(
+        1 for r in records_since(hours)
+        if r.get("decision") == "submitted" and bool(r.get("test_mode", True)) == test_mode
+    )
+
+
 def usd_last_24h() -> float:
     """xAI spend over the last 24 hours, from the per-run summaries."""
     return sum(float(r.get("llm_usd") or 0) for r in records_since(24) if r.get("decision") == "run_summary")

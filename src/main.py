@@ -1,4 +1,5 @@
 import argparse
+import math
 import os
 import shutil
 import subprocess
@@ -242,6 +243,19 @@ def main(
     max_age = float(os.getenv("MAX_POST_AGE_H") or 8)
     if not dry_run and not test_mode:
         ranked = [t for t in ranked if t[2]["age_h"] < max_age]
+        # Spread the daily cap over the day: posts under 8h old reach the feed all day (70 to 110 a day,
+        # Dec 9-14), and on Dec 14 eight of the ten notes went out within two hours. Once the share of the
+        # cap for the last PACE_HOURS is used, only posts with PACE_BYPASS_REQUESTS or more note requests
+        # are researched (requests at first sight was the strongest single signal; such posts are rare).
+        pace_h = float(os.getenv("PACE_HOURS") or 6)
+        if daily_cap and pace_h:
+            allowed = math.ceil(daily_cap * pace_h / 24)
+            recent = ledger.submitted_last_hours(pace_h, test_mode=test_mode)
+            if recent >= allowed:
+                bypass = float(os.getenv("PACE_BYPASS_REQUESTS") or 4)
+                ranked = [t for t in ranked if 2 ** t[2]["demand"] - 1 >= bypass - 1e-6]
+                print(f"Pacing: {recent} notes in the last {pace_h:g}h (share {allowed}); "
+                      f"only posts with {bypass:g}+ note requests: {len(ranked)}")
     eligible_posts = [p for p, _, _ in ranked[:num_posts]]
     if skipped:
         print(f"  Skipping {len(skipped)} posts already handled (see data/ledger.jsonl)")

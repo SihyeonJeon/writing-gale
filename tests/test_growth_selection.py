@@ -66,3 +66,19 @@ class GrowthSelection(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Pacing(unittest.TestCase):
+    def test_submissions_are_counted_per_window_and_mode(self):
+        import json
+        from datetime import datetime, timedelta, timezone
+        import ledger
+        now = datetime.now(timezone.utc)
+        recs = [(1, False), (3, False), (7, False), (2, True)]
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'LEDGER_PATH': str(Path(folder)/'ledger.jsonl')}):
+            with open(ledger.ledger_path(), 'w') as f:
+                for hours_ago, test in recs:
+                    f.write(json.dumps({'ts': (now - timedelta(hours=hours_ago)).isoformat(), 'post_id': '1',
+                                        'decision': 'submitted', 'test_mode': test}) + '\n')
+            self.assertEqual(ledger.submitted_last_hours(6, test_mode=False), 2)
+            self.assertEqual(ledger.submitted_last_hours(24, test_mode=False), 3)
