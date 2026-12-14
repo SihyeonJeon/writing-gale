@@ -20,22 +20,26 @@ BASE = "https://ton.twimg.com/birdwatch-public-data/{d:%Y/%m/%d}/{kind}/{kind}-0
 
 
 def fetch(kind):
+    """Every part (-00000, -00001, ...) of the newest daily file of this kind: [paths], date."""
     for back in range(6):
         d = datetime.now(timezone.utc) - timedelta(days=back)
-        try:
+        paths = []
+        while True:
             path = tempfile.mktemp(suffix=".zip")
-            urllib.request.urlretrieve(BASE.format(d=d, kind=kind), path)
-            return path, d.date()
-        except Exception:
-            continue
+            try:
+                urllib.request.urlretrieve(BASE.format(d=d, kind=kind).replace("-00000.zip", f"-{len(paths):05d}.zip"), path)
+            except Exception:
+                break
+            paths.append(path)
+        if paths:
+            return paths, d.date()
     raise SystemExit(f"no {kind} file in the last 6 days")
-
-
-def rows(path):
-    with zipfile.ZipFile(path) as z:
-        for name in z.namelist():
-            with z.open(name) as f:
-                yield from csv.DictReader(io.TextIOWrapper(f, "utf-8", newline=""), delimiter="\t")
+def rows(paths):
+    for path in paths:
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                with z.open(name) as f:
+                    yield from csv.DictReader(io.TextIOWrapper(f, "utf-8", newline=""), delimiter="\t")
 
 
 first = {}
