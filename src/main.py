@@ -237,6 +237,11 @@ def main(
         )
     for p, sc, parts in ranked[: num_posts + 5]:
         print(f"  {p.post.post_id} score={sc:.2f} {parts}")
+    # Live notes go only to posts young enough to still be read: of our first 28 live notes, 4 of one day's 10
+    # went to posts 19 to 23 hours old. Dry runs keep older posts, for measurement.
+    max_age = float(os.getenv("MAX_POST_AGE_H") or 8)
+    if not dry_run and not test_mode:
+        ranked = [t for t in ranked if t[2]["age_h"] < max_age]
     eligible_posts = [p for p, _, _ in ranked[:num_posts]]
     if skipped:
         print(f"  Skipping {len(skipped)} posts already handled (see data/ledger.jsonl)")
