@@ -135,6 +135,11 @@ Post text:
 ```
 """
 
+    # Of 60 media posts whose Helpful notes call the media AI-generated, notes said so on 24 without this line and
+    # 33 with it; on 60 posts with genuine media, 2 and 3 notes called it AI (Gemma 4 31B with reverse image search).
+    if any(p.media for p in [post_with_context.post, post_with_context.quoted_post, post_with_context.in_reply_to_post] if p):
+        description += "\nAbout the post's photo or video: is it genuine, or generated or edited, and where did it first appear?\n"
+
     suggestions = [s.get("suggestion", "").strip() for s in post_with_context.note_request_suggestions]
     suggestions = [s for s in suggestions if s][:5]
     if suggestions:
