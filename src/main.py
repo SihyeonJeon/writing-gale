@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List
 
@@ -135,6 +136,10 @@ def _worker(
     print("".join(log_strings) + "\n")
 
 
+_OBSERVED: dict = {}
+OBSERVE_EVERY_S = 240
+
+
 def main(
     num_posts: int = 10,
     fetch: int = 50,
@@ -158,6 +163,7 @@ def main(
     """
     test_target = int(os.getenv("TEST_NOTE_TARGET") or 0)
     remaining_target = None
+    usd0, calls0 = USAGE["usd"], USAGE["calls"]  # one process may run several passes (--loop-minutes)
     if test_mode and test_target and not dry_run and not observe:
         # Refresh from X before spending, and include local submissions while X catches up.
         notes = outcomes.refresh(include_live=False)
@@ -226,6 +232,10 @@ def main(
     # Repeat observations measure current growth. Preserve the first seen event for arrival age.
     already_seen = ledger.seen_post_ids()
     for p, sc, parts in ranked:
+        # Passes a minute apart would write every post every minute; growth needs a snapshot every few minutes.
+        if p.post.post_id in already_seen and time.monotonic() - _OBSERVED.get(p.post.post_id, -1e9) < OBSERVE_EVERY_S:
+            continue
+        _OBSERVED[p.post.post_id] = time.monotonic()
         author = p.post.author
         ledger.record(
             p.post.post_id, "feed_observed" if p.post.post_id in already_seen else "seen", score=round(sc, 3),
@@ -304,7 +314,7 @@ def main(
         with lock:
             if remaining_target is not None and state["reserved"] >= remaining_target:
                 return
-            if max_usd and USAGE["usd"] >= max_usd:
+            if max_usd and USAGE["usd"] - usd0 >= max_usd:
                 return
             if state.get("search_down"):
                 return
@@ -329,11 +339,11 @@ def main(
     submitted = ledger.submitted_last_24h(test_mode=test_mode) - submitted_before
     ledger.record(
         "-", "run_summary", processed=state["started"], not_started=stopped, submitted=submitted,
-        llm_calls=USAGE["calls"], llm_usd=round(USAGE["usd"], 4), dry_run=dry_run, test_mode=test_mode,
+        llm_calls=USAGE["calls"] - calls0, llm_usd=round(USAGE["usd"] - usd0, 4), dry_run=dry_run, test_mode=test_mode,
     )
     print(
         f"Done. Researched {state['started']} posts, submitted {submitted} notes. "
-        f"Model: {USAGE['calls']} calls, ${USAGE['usd']:.3f}."
+        f"Model: {USAGE['calls'] - calls0} calls, ${USAGE['usd'] - usd0:.3f}."
         + (f" Stopped early (budget/cap), {stopped} posts left for the next run." if stopped else "")
     )
 
@@ -362,17 +372,35 @@ if __name__ == "__main__":
         help="Cap xAI spend over the last 24h across runs (0 = no limit)",
     )
     parser.add_argument("--observe", action="store_true", help="Read and log the feed only; no research, no notes")
+    parser.add_argument("--loop-minutes", type=float, default=0, help="Keep passing over the feed for this long (0 = one pass)")
+    parser.add_argument("--interval", type=float, default=60, help="Seconds between the starts of passes when looping")
     args = parser.parse_args()
     _check_setup()
-    main(
-        num_posts=args.num_posts,
-        fetch=min(args.fetch, 100),
-        dry_run=args.dry_run,
-        concurrency=args.concurrency,
-        test_mode=os.getenv("TEST_MODE", "true").strip().lower() != "false",
-        max_usd=args.max_usd,
-        daily_cap=args.daily_cap,
-        daily_usd=args.daily_usd,
-        hourly_usd=args.hourly_usd,
-        observe=args.observe,
-    )
+    end = time.monotonic() + args.loop_minutes * 60
+    first = True
+    while True:
+        started = time.monotonic()
+        try:
+            main(
+                num_posts=args.num_posts,
+                fetch=min(args.fetch, 100),
+                dry_run=args.dry_run,
+                concurrency=args.concurrency,
+                test_mode=os.getenv("TEST_MODE", "true").strip().lower() != "false",
+                max_usd=args.max_usd,
+                daily_cap=args.daily_cap,
+                daily_usd=args.daily_usd,
+                hourly_usd=args.hourly_usd,
+                observe=args.observe,
+            )
+        except SystemExit as e:  # a later pass that cannot read the feed waits for the next one
+            if first or args.loop_minutes <= 0:
+                raise
+            print(f"pass failed: {e}")
+        first = False
+        # Posts are noted best within minutes of entering the feed, and the feed lists the newest first, so passes
+        # after the first read one page.
+        os.environ["FEED_PAGES"] = os.getenv("LOOP_FEED_PAGES") or "1"
+        if time.monotonic() + args.interval > end:
+            break
+        time.sleep(max(0.0, args.interval - (time.monotonic() - started)))
