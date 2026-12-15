@@ -82,7 +82,7 @@ then your decision should be "WRITE NOTE" and note_text should be the proposed c
 
 The current research supplies every factual statement. Use the post's language.
 
-The note must contain text and at least one http(s) source URL, and at most 280 characters excluding URLs.
+The note must contain text and the http(s) URL of each source its statements rest on, and at most 280 characters excluding URLs.
 
 If you are writing a note, also identify which of the following misleading_tags apply to the post and note. \
 You may choose as many tags as apply, but you must choose at least one:
