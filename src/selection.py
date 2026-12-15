@@ -125,6 +125,8 @@ def score_post(
         "topic": topic_weight(" ".join(t for t in [pwc.post.text, pwc.quoted_post.text if pwc.quoted_post else ""] if t)),
     }
     parts["checkable"] = checkable_weight(pwc)
+    parts["request_notes"] = float(len(pwc.note_request_suggestions))  # logged separately for later fits
+    parts["request_links"] = float(len(pwc.suggested_source_links_with_counts))
     parts["arrival"] = 1 + 0.5 ** (in_feed_h / ARRIVAL_HALF_LIFE_H)
     # Requests are the one signal with measured support: on 568 posts from our feed (2026-12-09/10, public data
     # of 12-12) the Helpful rate rose from 4.5% under 2 requests to 23.5% at 16-31 and 33% above, while topic,

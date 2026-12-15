@@ -126,6 +126,15 @@ def feats(r):
         "likes (log)": lg(m.get("like_count")), "reposts (log)": lg(m.get("retweet_count")), "replies (log)": lg(m.get("reply_count")),
         "quotes (log)": lg(m.get("quote_count")), "bookmarks (log)": lg(m.get("bookmark_count")), "author followers (log)": lg(a.get("followers_count")),
         "requests per hour of age (log)": lg((2 ** float(r.get("demand") or 0) - 1) / max(float(r.get("age_h") or 0), 0.25)),
+        # X's ranking weights (xai-org/x-algorithm vm-ranker/params.rs): quote 7, reply 5, repost 1, like 0.708.
+        "x-weighted engagement per hour (log)": lg((7 * float(m.get("quote_count") or 0) + 5 * float(m.get("reply_count") or 0)
+                                                    + float(m.get("retweet_count") or 0) + 0.708 * float(m.get("like_count") or 0))
+                                                   / max(float(r.get("age_h") or 0), 0.5)),
+        # X's popular-post projection of views at 24h (home-mixer/util/popular_posts.rs).
+        "projected 24h views (log)": lg(float(m.get("impression_count") or 0) * (1 - 2 ** (-24 / 8))
+                                        / (1 - 2 ** (-max(float(r.get("age_h") or 0), 0.5) / 8))),
+        "quotes per hour (log)": lg(float(m.get("quote_count") or 0) / max(float(r.get("age_h") or 0), 0.5)),
+        "impressions per hour (log)": lg(float(m.get("impression_count") or 0) / max(float(r.get("age_h") or 0), 0.5)),
         "request gain within 2h of first sight": gain(r),
     }
 def gain(r):
@@ -143,6 +152,17 @@ print(f"{'signal':32} AUC   lift in top 10%")
 print(f"{'current ranking score':32} {roc_auc_score(y[te], cur[te]):.3f} {lift(cur[te]):.2f}")
 for i, n in enumerate(names):
     print(f"{n:32} {roc_auc_score(y[te], X[te, i]):.3f} {lift(X[te, i]):.2f}")
+print("\ncandidate scores (fixed formulas, no fitting):")
+ix = {n: i for i, n in enumerate(names)}
+zs = StandardScaler().fit(X[tr])
+Z = zs.transform(X)
+for label, cols in [("requests + quotes/h", ["requests (log2)", "quotes per hour (log)"]),
+                    ("requests + x-weighted/h", ["requests (log2)", "x-weighted engagement per hour (log)"]),
+                    ("requests + projected views", ["requests (log2)", "projected 24h views (log)"]),
+                    ("requests + quotes/h + projected views", ["requests (log2)", "quotes per hour (log)", "projected 24h views (log)"]),
+                    ("requests + quotes/h + bookmarks - age", ["requests (log2)", "quotes per hour (log)", "bookmarks (log)", "-age at first sight, h (log)"])]:
+    v = sum((-Z[:, ix[c[1:]]] if c.startswith("-") else Z[:, ix[c]]) for c in cols)
+    print(f"  {label:40} AUC {roc_auc_score(y[te], v[te]):.3f} lift top10% {lift(v[te]):.2f}")
 sc = StandardScaler().fit(X[tr]); model = LogisticRegression(max_iter=2000).fit(sc.transform(X[tr]), y[tr])
 p = model.predict_proba(sc.transform(X[te]))[:, 1]
 print(f"{'logistic fit on the first 70%':32} {roc_auc_score(y[te], p):.3f} {lift(p):.2f}")
