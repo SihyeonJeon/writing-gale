@@ -37,12 +37,15 @@ def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dic
     """One chat completion. With `schema`, the answer must be JSON matching it (guided decoding)."""
     # The wording adapter, when one is served, writes the final answer; research stays with the base model.
     model = (schema and os.getenv("QWEN_WRITER_MODEL")) or os.environ["QWEN_MODEL"]
-    thinking = os.getenv("QWEN_THINKING") == "1"  # reasoning tokens are most of the output; off by default
+    # Reasoning tokens are most of the output, so it is off for research. The final answer (schema) may reason:
+    # with it on, Gemma 4 31B spread its notes over one, two and three links like people's Helpful notes on the same
+    # posts (2% -> 5% three-link notes) at the same judged accuracy (120 posts).
+    thinking = os.getenv("QWEN_THINKING") == "1" or bool(schema and os.getenv("QWEN_WRITER_THINKING") == "1")
     # Sampling from the Qwen3.8-27B model card; the same values were used when Gemma 4 31B was measured on 120 posts.
     sampling = ({"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0} if thinking
                 else {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5})
     body: Dict = {"model": model, "messages": messages, **sampling,
-                  "max_tokens": int(os.getenv("QWEN_MAX_TOKENS") or 2000)}
+                  "max_tokens": int(os.getenv("QWEN_MAX_TOKENS") or (6000 if thinking else 2000))}
     if "openrouter.ai" in os.environ["QWEN_BASE_URL"]:
         body["reasoning"] = {"enabled": thinking}
         # Hosts that serve the weights at 8 bits or more; 4-bit hosts are left out.

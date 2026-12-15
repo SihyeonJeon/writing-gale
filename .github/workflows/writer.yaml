@@ -165,6 +165,7 @@ jobs:
           # No other language model is called. These values are fixed here, not repository variables.
           LLM_BACKEND: qwen
           QWEN_MODEL: google/gemma-4-31b-it
+          QWEN_WRITER_THINKING: "1"
           QWEN_BASE_URL: https://openrouter.ai/api/v1
           QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
           QWEN_USD_PER_M_INPUT: "0.20"
