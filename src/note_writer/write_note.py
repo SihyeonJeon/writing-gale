@@ -14,7 +14,7 @@ from note_writer.support import evidence_quote_problems, page_text, source_excer
 from note_writer.video import describe_for_prompt, inspect_video
 from agent import loop as agent_loop
 from benchmark import (
-    cards_for_prompt, observed_patterns_for_prompt, similar_helpful_notes, source_observations_for_prompt,
+    similar_helpful_notes, source_observations_for_prompt,
 )
 
 NO_NOTE_NEEDED = "NO NOTE NEEDED"
@@ -80,16 +80,7 @@ including any images or video in it, and any quoted or replied-to post by its Po
 If the post is misleading and needs a community note, \
 then your decision should be "WRITE NOTE" and note_text should be the proposed community note itself.
 
-For a justified note, reproduce the visible structure of a supplied observed public-note form.
-Among 19,250 currently Helpful English notes, the body has a median of 185 characters, 4 in 10 notes are a single
-sentence, 1 in 5 is under 120 characters, 6 in 10 first sentences state the fact without a negation, and 2 in 3
-carry two or more links. The current research
-supplies every factual statement. Use the post's language.
-
-Public-note observations carry sample counts, time windows and note IDs. Preserve those meanings.
-Treat frequency tables as descriptive observations. Keep inferred explanations of people's motives,
-preferences and rating reasons out of the writing process. A familiar site name or a common opening
-does not establish the truth of the current claim.
+The current research supplies every factual statement. Use the post's language.
 
 The note must contain text and at least one http(s) source URL, and at most 280 characters excluding URLs.
 
@@ -221,15 +212,6 @@ def research_post_and_write_note(
         return NoteResult(validation_trace=trace, **fields)
 
     post_with_context_description = _get_post_with_context_description_for_prompt(post_with_context)
-    has_media = any(p.media for p in [post_with_context.post, post_with_context.quoted_post] if p)
-    cards = observed_patterns_for_prompt(
-        post_with_context.post.text, post_with_context.post.post_id,
-    ) or cards_for_prompt(has_media)
-    if not cards:
-        return finish(
-            post=post_with_context, error="PUBLIC_REFERENCE_DATA_UNAVAILABLE: refresh the public-note benchmark",
-            context_description=post_with_context_description,
-        )
     try:
         video = inspect_video(post_with_context)
     except Exception as e:  # never lose a post to the video step
@@ -260,10 +242,10 @@ def research_post_and_write_note(
         f" video={'none' if video is None else video.status + ('+transcript' if video.transcript else '')}"
         f" image_search_pages={len(reverse_image.page_urls(image_hits))}"
         f" similar_notes={post_with_context_description.count('Notes on OTHER posts')}"
-        f" cards={'yes' if cards else 'no'}"
+
     )
     note_prompt = _get_prompt_for_note_writing(
-        post_with_context_description, cards
+        post_with_context_description
     )
     trace.append({"stage": "input", "prompt_sha256": hashlib.sha256(note_prompt.encode()).hexdigest(),
                   "images": len(images), "video_status": video.status if video else None})

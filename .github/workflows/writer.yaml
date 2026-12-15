@@ -158,15 +158,15 @@ jobs:
           DAILY_USD_CAP: ${{ vars.DAILY_USD_CAP || '5' }}
           HOURLY_USD_CAP: ${{ vars.HOURLY_USD_CAP || '0.4' }}
           TEST_MODE: ${{ vars.TEST_MODE || 'true' }}
-          # Production model: Qwen3.8-27B (open weights, 27B parameters), served by OpenRouter. Every model
+          # Production model: Gemma 4 31B (open weights, 31B parameters), served by OpenRouter. Every model
           # call (research, writing, repair, critic) goes to this one model with the tools in src/agent.
           # No other language model is called. These values are fixed here, not repository variables.
           LLM_BACKEND: qwen
-          QWEN_MODEL: qwen/qwen3.8-27b
+          QWEN_MODEL: google/gemma-4-31b-it
           QWEN_BASE_URL: https://openrouter.ai/api/v1
           QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
-          QWEN_USD_PER_M_INPUT: "0.06"
-          QWEN_USD_PER_M_OUTPUT: "1.96"
+          QWEN_USD_PER_M_INPUT: "0.20"
+          QWEN_USD_PER_M_OUTPUT: "0.40"
           # Web search is a retrieval API (results only, no generated answers).
           SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER || 'tavily' }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}

@@ -5,9 +5,9 @@ and proposes a short sourced note.
 
 ## Model
 
-The notes are researched and written by one language model: **Qwen3.8-27B** (open weights, 27B parameters),
-called through OpenRouter as `qwen/qwen3.8-27b`. The backend, model id and endpoint are fixed in
-[`.github/workflows/writer.yaml`](.github/workflows/writer.yaml) and are the default in the code. The model
+The notes are researched and written by one language model: **Gemma 4 31B** (open weights, 31B parameters),
+called through OpenRouter as `google/gemma-4-31b-it`. The backend, model id and endpoint are fixed in
+[`.github/workflows/writer.yaml`](.github/workflows/writer.yaml). The model
 works with retrieval tools in `src/agent/` (web search, page reading, X search through the official API);
 speech in videos is transcribed locally with Whisper base (open weights, 74M parameters). No hosted closed
 model is called.

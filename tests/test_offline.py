@@ -393,8 +393,6 @@ class SourceRepair(unittest.TestCase):
                 "inspect_video": None,
                 "_similar_notes_for_prompt": "",
                 "reverse_image.search": None,
-                "cards_for_prompt": "Observed public reference",
-                "observed_patterns_for_prompt": "",
                 "unsupported_specifics": [],
                 "claim_opinion_score": 1.0,
                 "image_check.check": ([], []),

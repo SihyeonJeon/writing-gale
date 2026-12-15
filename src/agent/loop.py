@@ -38,7 +38,7 @@ def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dic
     # The wording adapter, when one is served, writes the final answer; research stays with the base model.
     model = (schema and os.getenv("QWEN_WRITER_MODEL")) or os.environ["QWEN_MODEL"]
     thinking = os.getenv("QWEN_THINKING") == "1"  # reasoning tokens are most of the output; off by default
-    # Sampling as the Qwen3.8-27B model card gives it for each mode; lower temperatures loop on long inputs.
+    # Sampling from the Qwen3.8-27B model card; the same values were used when Gemma 4 31B was measured on 120 posts.
     sampling = ({"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0} if thinking
                 else {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5})
     body: Dict = {"model": model, "messages": messages, **sampling,

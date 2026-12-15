@@ -23,7 +23,7 @@ class EvidenceQuotes(unittest.TestCase):
                                     'established': False, 'support_role': 'third_party_interpretation'}]}
         with ExitStack() as stack:
             for name, value in {
-                'observed_patterns_for_prompt': 'Observed reference', 'inspect_video': None,
+                'inspect_video': None,
                 '_similar_notes_for_prompt': '', 'reverse_image.search': None,
                 '_source_context': 'Checked source', 'url_status': 200, 'page_text': 'Source text',
                 'evidence_quote_problems': [], 'unsupported_specifics': [], 'claim_opinion_score': 1.0,

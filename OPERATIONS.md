@@ -39,10 +39,10 @@ writer is fully automated.
 
 ## Open-weight model
 
-The production writer uses one language model: **Qwen3.8-27B** (open weights, 27B parameters), called
-through OpenRouter as `qwen/qwen3.8-27b`. The model, the endpoint and the backend are fixed in
-`.github/workflows/writer.yaml` (`LLM_BACKEND: qwen`, `QWEN_MODEL`, `QWEN_BASE_URL`), not in
-repository variables, and `qwen` is the default in the code. Research, writing, repair and the critic pass
+The production writer uses one language model: **Gemma 4 31B** (open weights, 31B parameters), called
+through OpenRouter as `google/gemma-4-31b-it`. The model, the endpoint and the backend are fixed in
+`.github/workflows/writer.yaml` (`LLM_BACKEND: qwen` is the OpenAI-compatible backend, `QWEN_MODEL`,
+`QWEN_BASE_URL`), not in repository variables. Research, writing, repair and the critic pass
 all go to this model; no hosted closed model is called. Speech in videos is transcribed locally with
 Whisper base (open weights, 74M parameters). The model researches with tools (`src/agent/`):
 

@@ -107,14 +107,11 @@ class ObservedPatterns(unittest.TestCase):
         self.assertIn("unadjusted", context)
         self.assertTrue(check_note("The record gives the date. https://source.example/article", check_urls=False).ok)
 
-    def test_research_entry_passes_observed_forms_to_writer(self):
+    def test_writer_input_carries_no_fixed_shares_or_drawn_examples(self):
         post = PostWithContext(post=Post(post_id="10", author_id="a", created_at="2026-11-20T00:00:00Z",
                                         text="The photo is from another city.", media=[]))
         with ExitStack() as stack:
-            for name, result in {
-                "inspect_video": None, "_similar_notes_for_prompt": "", "reverse_image.search": None,
-                "observed_patterns_for_prompt": "Snapshot 2026-11-20; observed note 123; emoji present True",
-            }.items():
+            for name, result in {"inspect_video": None, "_similar_notes_for_prompt": "", "reverse_image.search": None}.items():
                 stack.enter_context(patch("note_writer.write_note." + name, return_value=result))
             model = stack.enter_context(patch(
                 "note_writer.write_note.get_grok_search_json_response",
@@ -122,22 +119,9 @@ class ObservedPatterns(unittest.TestCase):
             ))
             research_post_and_write_note(post)
         prompt = model.call_args.args[0]
-        self.assertIn("observed note 123", prompt)
-        self.assertIn("emoji present True", prompt)
-        self.assertNotIn("Scored well", prompt)
-        self.assertNotIn("roughly 60 to 200", prompt)
-
-    def test_missing_public_reference_stops_before_paid_research(self):
-        post = PostWithContext(post=Post(post_id="10", author_id="a", created_at="2026-11-20T00:00:00Z",
-                                        text="A factual claim.", media=[]))
-        with patch("note_writer.write_note.observed_patterns_for_prompt", return_value=""), \
-             patch("note_writer.write_note.cards_for_prompt", return_value=""), \
-             patch("note_writer.write_note.get_grok_search_json_response") as model, \
-             patch("note_writer.write_note.reverse_image.search") as vision:
-            result = research_post_and_write_note(post)
-        self.assertIn("PUBLIC_REFERENCE_DATA_UNAVAILABLE", result.error)
-        model.assert_not_called()
-        vision.assert_not_called()
+        self.assertIn("The photo is from another city.", prompt)
+        for fixed in ("Among 19,250", "two or more links", "Observed public-note forms", "Observed note ", "reproduce"):
+            self.assertNotIn(fixed, prompt)
 
     def test_style_marks_are_preserved_and_ai_source_alias_is_blocked(self):
         text = "The photo shows the original event — here! 🙂 https://source.example/1"
