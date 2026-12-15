@@ -1,5 +1,6 @@
 import argparse
 import math
+from datetime import datetime, timezone
 import os
 import shutil
 import subprocess
@@ -252,10 +253,19 @@ def main(
             allowed = math.ceil(daily_cap * pace_h / 24)
             recent = ledger.submitted_last_hours(pace_h, test_mode=test_mode)
             if recent >= allowed:
+                # Also skips the pacing: a post that gained note requests within 2h of first sight. Of 1,807 feed
+                # posts (Dec 9-13), those gaining 1 request had a Helpful note 18.6% of the time (43 posts),
+                # 4 or more 33.3% (15), against 10.0% for posts that gained none (fit_selection, run 49477684181).
                 bypass = float(os.getenv("PACE_BYPASS_REQUESTS") or 4)
-                ranked = [t for t in ranked if 2 ** t[2]["demand"] - 1 >= bypass - 1e-6]
-                print(f"Pacing: {recent} notes in the last {pace_h:g}h (share {allowed}); "
-                      f"only posts with {bypass:g}+ note requests: {len(ranked)}")
+                gain_min = float(os.getenv("PACE_BYPASS_GAIN") or 1)
+                seen_req, now = ledger.first_seen_requests(), datetime.now(timezone.utc)
+                def gained(pid, req_now):
+                    first = seen_req.get(str(pid))
+                    return bool(first) and (now - first[0]).total_seconds() <= 7200 and req_now - first[1] >= gain_min - 1e-6
+                ranked = [t for t in ranked
+                          if 2 ** t[2]["demand"] - 1 >= bypass - 1e-6 or gained(t[0].post.post_id, 2 ** t[2]["demand"] - 1)]
+                print(f"Pacing: {recent} notes in the last {pace_h:g}h (share {allowed}); only posts with {bypass:g}+ "
+                      f"note requests or {gain_min:g}+ gained within 2h of first sight: {len(ranked)}")
     eligible_posts = [p for p, _, _ in ranked[:num_posts]]
     if skipped:
         print(f"  Skipping {len(skipped)} posts already handled (see data/ledger.jsonl)")

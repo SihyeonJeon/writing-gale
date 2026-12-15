@@ -82,3 +82,17 @@ class Pacing(unittest.TestCase):
                                         'decision': 'submitted', 'test_mode': test}) + '\n')
             self.assertEqual(ledger.submitted_last_hours(6, test_mode=False), 2)
             self.assertEqual(ledger.submitted_last_hours(24, test_mode=False), 3)
+
+
+class FirstSeenRequests(unittest.TestCase):
+    def test_first_seen_keeps_the_earliest_request_count(self):
+        import json
+        from datetime import datetime, timedelta, timezone
+        import ledger
+        now = datetime.now(timezone.utc)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'LEDGER_PATH': str(Path(folder)/'ledger.jsonl')}):
+            with open(ledger.ledger_path(), 'w') as f:
+                f.write(json.dumps({'ts': (now - timedelta(hours=1)).isoformat(), 'post_id': '7', 'decision': 'seen', 'demand': 1.0}) + '\n')
+                f.write(json.dumps({'ts': now.isoformat(), 'post_id': '7', 'decision': 'feed_observed', 'demand': 2.0}) + '\n')
+            ts, req = ledger.first_seen_requests()['7']
+            self.assertAlmostEqual(req, 1.0)

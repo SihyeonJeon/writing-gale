@@ -124,6 +124,18 @@ def first_seen() -> Dict[str, datetime]:
     return out
 
 
+def first_seen_requests() -> Dict[str, tuple]:
+    """For each post: (time of its first `seen` record, note requests at that moment)."""
+    out: Dict[str, tuple] = {}
+    for rec in all_records():
+        if rec.get("decision") == "seen" and str(rec.get("post_id")) not in out:
+            try:
+                out[str(rec["post_id"])] = (datetime.fromisoformat(rec["ts"]), 2 ** float(rec.get("demand") or 0) - 1)
+            except (KeyError, ValueError, TypeError):
+                continue
+    return out
+
+
 def latest_feed_observations(now: datetime | None = None) -> Dict[str, Dict[str, Any]]:
     """Latest usable prior metric snapshot for each candidate, at least a minute apart."""
     now = now or datetime.now(timezone.utc)
