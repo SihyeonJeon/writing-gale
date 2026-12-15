@@ -42,7 +42,7 @@ def rows(paths):
                     yield from csv.DictReader(io.TextIOWrapper(f, "utf-8", newline=""), delimiter="\t")
 
 
-first = {}
+first, obs = {}, {}
 for line in open(sys.argv[1]):
     try:
         r = json.loads(line)
@@ -50,6 +50,8 @@ for line in open(sys.argv[1]):
         continue
     if r.get("decision") == "seen" and r.get("post_id") not in first:
         first[r["post_id"]] = r
+    if r.get("decision") in ("seen", "feed_observed") and r.get("post_id"):
+        obs.setdefault(r["post_id"], []).append((r["ts"], float(r.get("demand") or 0), float(r.get("age_h") or 0)))
 print(f"posts first seen in our feed: {len(first)}, from {min(r['ts'] for r in first.values())[:10]} to {max(r['ts'] for r in first.values())[:10]}")
 
 # Supply and feed delay, from every post first seen (no outcome needed).
@@ -123,7 +125,14 @@ def feats(r):
         "engagement per hour (log)": float(r.get("spread") or 0), "impressions (log)": lg(m.get("impression_count")),
         "likes (log)": lg(m.get("like_count")), "reposts (log)": lg(m.get("retweet_count")), "replies (log)": lg(m.get("reply_count")),
         "quotes (log)": lg(m.get("quote_count")), "bookmarks (log)": lg(m.get("bookmark_count")), "author followers (log)": lg(a.get("followers_count")),
+        "requests per hour of age (log)": lg((2 ** float(r.get("demand") or 0) - 1) / max(float(r.get("age_h") or 0), 0.25)),
+        "request gain within 2h of first sight": gain(r),
     }
+def gain(r):
+    """Requests added between first sight and the last observation within the next two hours (0 if none)."""
+    o = sorted(obs.get(r["post_id"], [])); t0 = datetime.fromisoformat(o[0][0]); n0 = 2 ** o[0][1] - 1
+    later = [2 ** d - 1 for ts, d, _ in o[1:] if (datetime.fromisoformat(ts) - t0).total_seconds() <= 7200]
+    return max(later[-1] - n0, 0.0) if later else 0.0
 F = [feats(r) for r in posts]; names = list(F[0]); X = np.array([[f[n] for n in names] for f in F])
 cur = np.array([float(r.get("score") or 0) for r in posts])
 k = int(len(posts) * 0.7); tr, te = slice(0, k), slice(k, None)
@@ -151,3 +160,14 @@ age = np.array([float(r.get("age_h") or 0) for r in posts])
 for lo, hi in [(0, 4), (4, 8), (8, 12), (12, 24), (24, 48), (48, 1e9)]:
     sel = (age >= lo) & (age < hi)
     if sel.sum(): print(f"  {lo}-{hi if hi < 1e8 else '+'}h: {sel.sum()} posts, {100 * y[sel].mean():.1f}%")
+
+print("Helpful rate by note requests at first sight (count), posts under 8h old at first sight:")
+young = np.array([float(r.get("age_h") or 0) < 8 for r in posts]); req = np.array([2 ** float(r.get("demand") or 0) - 1 for r in posts])
+for lo, hi in [(0, 1), (1, 2), (2, 3), (3, 4), (4, 8), (8, 1e9)]:
+    sel = young & (req >= lo - 1e-6) & (req < hi - 1e-6)
+    if sel.sum(): print(f"  {lo}-{hi - 1 if hi < 1e8 else '+'}: {sel.sum()} posts, {100 * y[sel].mean():.1f}%")
+print("Helpful rate by requests gained within 2h of first sight (all ages):")
+g = np.array([gain(r) for r in posts])
+for lo, hi in [(0, 1), (1, 2), (2, 4), (4, 1e9)]:
+    sel = (g >= lo) & (g < hi)
+    if sel.sum(): print(f"  +{lo}{'' if hi > 1e8 else '-' + str(hi - 1)}: {sel.sum()} posts, {100 * y[sel].mean():.1f}%")
