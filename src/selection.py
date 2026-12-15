@@ -128,11 +128,17 @@ def score_post(
     parts["request_notes"] = float(len(pwc.note_request_suggestions))  # logged separately for later fits
     parts["request_links"] = float(len(pwc.suggested_source_links_with_counts))
     parts["arrival"] = 1 + 0.5 ** (in_feed_h / ARRIVAL_HALF_LIFE_H)
-    # Requests are the one signal with measured support: on 568 posts from our feed (2026-12-09/10, public data
-    # of 12-12) the Helpful rate rose from 4.5% under 2 requests to 23.5% at 16-31 and 33% above, while topic,
-    # media and checkability did not separate posts (AUC under 0.5). Those three stay in the log for later fits
-    # and no longer move the score; spread only breaks ties.
-    score = parts["fresh"] * parts["arrival"] * (1 + parts["demand"] + 0.01 * parts["spread"])
+    # Topic, media and checkability did not separate posts (AUC about 0.5); they stay in the log for later fits.
+    # Requests, quotes per hour and X's 24h view projection (xai-org/x-algorithm home-mixer/util/popular_posts.rs),
+    # each standardised with the mean and scale fitted on Dec 9-11 feed posts (fit_selection run 49502903218).
+    # On the later Dec 11-12 posts this sum ranked Helpful-noted posts at AUC 0.640 with 2.21x the base rate in the
+    # top tenth, against AUC 0.589 and 1.01x for the previous score. Spread only breaks ties.
+    lg = lambda v: math.log10(1 + max(0.0, v))
+    q_h = lg(m.get("quote_count", 0) / max(age, 0.5))
+    views_24h = lg(m.get("impression_count", 0) * (1 - 2 ** (-24 / 8)) / (1 - 2 ** (-max(age, 0.5) / 8)))
+    z = (parts["demand"] - 1.563) / 1.358 + (q_h - 0.548) / 0.468 + (views_24h - 5.645) / 0.640
+    parts["quotes_per_h"], parts["views_24h"], parts["z"] = q_h, views_24h, z
+    score = parts["fresh"] * parts["arrival"] * math.exp(0.5 * z) * (1 + 0.001 * parts["spread"])
     parts["age_h"] = round(age, 2)
     parts["in_feed_h"] = round(in_feed_h, 2)
     parts["velocity"] = round(velocity, 1)
