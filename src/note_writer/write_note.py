@@ -116,6 +116,7 @@ Post:
 
 def _get_post_with_context_description_for_prompt(post_with_context: PostWithContext) -> str:
     description = f"""Post ID: {post_with_context.post.post_id}
+Posted: {post_with_context.post.created_at:%Y-%m-%d %H:%M} UTC
 Post text:
 ```
 {post_with_context.post.text}
