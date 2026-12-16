@@ -83,6 +83,23 @@ authors = Counter(r.get("author_id") for r in first.values() if r.get("author_id
 print(f"authors: {len(authors)}; seen 2+ times {sum(1 for v in authors.values() if v >= 2)}, 5+ times {sum(1 for v in authors.values() if v >= 5)}; "
       f"posts from 5+ authors {sum(v for v in authors.values() if v >= 5)} of {len(first)}")
 
+# Speed: minutes from a post's first sight in our feed to our note on it (live notes), by day of submission.
+subs = defaultdict(list)
+for line in open(sys.argv[1]):
+    try:
+        r = json.loads(line)
+    except json.JSONDecodeError:
+        continue
+    if r.get("decision") == "submitted" and r.get("test_mode") is False and r.get("post_id") in first:
+        t0, t1 = datetime.fromisoformat(first[r["post_id"]]["ts"]), datetime.fromisoformat(r["ts"])
+        posted = datetime.fromtimestamp(((int(r["post_id"]) >> 22) + 1288834974657) / 1000, timezone.utc)
+        subs[r["ts"][:10]].append(((t1 - t0).total_seconds() / 60, (t1 - posted).total_seconds() / 3600))
+print("live notes: minutes from first sight in the feed to submission (median, min-max) and post age at submission, by day:")
+for d_ in sorted(subs):
+    w = sorted(x[0] for x in subs[d_]); a = sorted(x[1] for x in subs[d_])
+    print(f"  {d_}: {len(w)} notes, wait median {w[len(w) // 2]:.0f} min ({w[0]:.0f}-{w[-1]:.0f}), "
+          f"within 15 min {sum(x <= 15 for x in w)}, within 60 min {sum(x <= 60 for x in w)}; post age median {a[len(a) // 2]:.1f}h")
+
 notes_path, day = fetch("notes")
 note_post, noted = {}, {}
 for r in rows(notes_path):

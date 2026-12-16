@@ -57,6 +57,9 @@ class Post(BaseModel):
     public_metrics: Dict[str, int] = {}
     possibly_sensitive: bool = False
     author: Optional[AuthorSnapshot] = None
+    topics: List[str] = []
+    urls: List[str] = []
+    media_note: bool = False
 
 
 class PostWithContext(BaseModel):
