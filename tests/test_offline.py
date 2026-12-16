@@ -221,7 +221,7 @@ class Selection(unittest.TestCase):
         long_ago = datetime.now(timezone.utc) - timedelta(hours=6)
         ranked = rank_posts(posts, first_seen={"a": long_ago})
         self.assertEqual(ranked[0][0].post.post_id, "b")
-        self.assertAlmostEqual(ranked[0][1] / ranked[1][1], 2.0, delta=0.05)
+        self.assertAlmostEqual(ranked[0][1] / ranked[1][1], 1.0 / 0.30, delta=0.05)  # new in feed vs 6h in feed
 
 
 class Ledger(unittest.TestCase):

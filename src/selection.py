@@ -22,10 +22,11 @@ def fresh_weight(age_h: float) -> float:
     return next((w for limit, w in FRESH_BY_AGE_H if age_h < limit), FRESH_OLDEST)
 
 
-# Posts reach the eligible feed hours after they were posted (measured 2026-11-26: youngest 5h, median
-# 15h), so post age separates them poorly. What we control is how soon we act once a post shows up:
-# a post new to our feed counts double, fading to no boost with a 1-hour half-life. A first guess.
-ARRIVAL_HALF_LIFE_H = 1.0
+# How soon a note follows a post's entry into the feed. Public data (posts created 2026-06..11): notes written
+# within 15 minutes of entry were rated Helpful 21.8% of the time, 15-60 minutes 16.3%, 1-3 hours 10.0%, after 12
+# hours 4.2% (3-12 hours taken between the two). The weight is that rate relative to the first bucket.
+ARRIVAL_BY_FEED_H = [(0.25, 1.0), (1.0, 0.75), (3.0, 0.46), (12.0, 0.30)]
+ARRIVAL_OLDEST = 0.19
 MEDIA_BOOST = 1.5
 
 # Topic multipliers from public-data CRH rates of notes mentioning each topic (base ~11.4%):
@@ -127,7 +128,7 @@ def score_post(
     parts["checkable"] = checkable_weight(pwc)
     parts["request_notes"] = float(len(pwc.note_request_suggestions))  # logged separately for later fits
     parts["request_links"] = float(len(pwc.suggested_source_links_with_counts))
-    parts["arrival"] = 1 + 0.5 ** (in_feed_h / ARRIVAL_HALF_LIFE_H)
+    parts["arrival"] = next((w for limit, w in ARRIVAL_BY_FEED_H if in_feed_h < limit), ARRIVAL_OLDEST)
     # Topic, media and checkability did not separate posts (AUC about 0.5); they stay in the log for later fits.
     # Requests, quotes per hour and X's 24h view projection (xai-org/x-algorithm home-mixer/util/popular_posts.rs),
     # each standardised with the mean and scale fitted on Dec 9-11 feed posts (fit_selection run 49502903218).
