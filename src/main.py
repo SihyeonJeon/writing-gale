@@ -278,6 +278,15 @@ def main(
                           if 2 ** t[2]["demand"] - 1 >= bypass - 1e-6 or gained(t[0].post.post_id, 2 ** t[2]["demand"] - 1)]
                 print(f"Pacing: {recent} notes in the last {pace_h:g}h (share {allowed}); only posts with {bypass:g}+ "
                       f"note requests or {gain_min:g}+ gained within 2h of first sight: {len(ranked)}")
+    # Posts nobody has requested a note on wait in the feed until someone does. Of feed posts under 8h old at first
+    # sight (Dec 9-16), 10.3% of those with no request got a Helpful note from anyone (203 posts), against 17.2% with
+    # one (122) and 25.0% with two (48); 11 of our 32 notes of Dec 13-16 were on posts with none (fit_selection run
+    # 49864953513). About half of the 70-170 such posts a day carry a request, several times the daily limit.
+    min_requests = 0 if test_mode else float(os.getenv("MIN_REQUESTS") or 1)
+    waiting = len(ranked)
+    ranked = [t for t in ranked if 2 ** t[2]["demand"] - 1 >= min_requests - 1e-6]
+    if waiting != len(ranked):
+        print(f"  {waiting - len(ranked)} posts with fewer than {min_requests:g} note requests wait")
     eligible_posts = [p for p, _, _ in ranked[:num_posts]]
     if skipped:
         print(f"  Skipping {len(skipped)} posts already handled (see data/ledger.jsonl)")
