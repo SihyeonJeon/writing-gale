@@ -256,27 +256,29 @@ def main(
     max_age = float(os.getenv("MAX_POST_AGE_H") or 8)
     if not dry_run and not test_mode:
         ranked = [t for t in ranked if t[2]["age_h"] < max_age]
-        # The daily cap goes first to posts with PACE_BYPASS_REQUESTS or more note requests, or whose requests grew
-        # after we first saw them: these are researched as soon as they appear. 8 to 31 posts a day arrive under 8h
-        # old with two or more requests (Dec 9-16), and the writer produces a note for about half the posts it
-        # researches, so they use roughly half the cap. Posts with a single request fill the rest, at no more than
-        # PACE_FILL of the cap's even share per PACE_HOURS, so that the cap is not spent before such posts arrive.
+        # The daily cap goes first to posts whose note requests are growing while they are in our feed: these are
+        # researched as soon as the growth shows. Of posts under 8h old at first sight (Dec 9-13), those that gained
+        # a request in their first hour in the feed got a Helpful note 37.5% of the time with two or more requests
+        # at first sight (24 posts) and 38.5% with one (13); those that gained none, 14.8% (54) and 15.5% (103).
+        # The count at first sight alone, requests per hour of the post's age, and whether the second hour added
+        # more than the first did not separate posts further (fit_selection run 49871964049). About eight such posts
+        # a day gain a request within two hours. Posts with PACE_BYPASS_REQUESTS or more requests also go at once
+        # (26.7% of 15). The other posts with a request fill the rest of the cap, at no more than PACE_FILL of its
+        # even share per PACE_HOURS, so that it is not spent before growing posts appear.
         pace_h = float(os.getenv("PACE_HOURS") or 6)
         if daily_cap and pace_h:
             allowed = math.ceil(daily_cap * pace_h / 24 * float(os.getenv("PACE_FILL") or 0.5))
             recent = ledger.submitted_last_hours(pace_h, test_mode=test_mode)
+            bypass = float(os.getenv("PACE_BYPASS_REQUESTS") or 4)
+            gain_min = float(os.getenv("PACE_BYPASS_GAIN") or 1)
+            seen_req, now = ledger.first_seen_requests(), datetime.now(timezone.utc)
+            def first_tier(t):
+                req_now, first = 2 ** t[2]["demand"] - 1, seen_req.get(str(t[0].post.post_id))
+                grew = bool(first) and (now - first[0]).total_seconds() <= 7200 and req_now - first[1] >= gain_min - 1e-6
+                return grew or req_now >= bypass - 1e-6
+            ranked.sort(key=lambda t: not first_tier(t))  # stable: score order is kept inside each tier
             if recent >= allowed:
-                # Also skips the pacing: a post that gained note requests within 2h of first sight. Of 1,807 feed
-                # posts (Dec 9-13), those gaining 1 request had a Helpful note 18.6% of the time (43 posts),
-                # 4 or more 33.3% (15), against 10.0% for posts that gained none (fit_selection, run 49477684181).
-                bypass = float(os.getenv("PACE_BYPASS_REQUESTS") or 2)
-                gain_min = float(os.getenv("PACE_BYPASS_GAIN") or 1)
-                seen_req, now = ledger.first_seen_requests(), datetime.now(timezone.utc)
-                def gained(pid, req_now):
-                    first = seen_req.get(str(pid))
-                    return bool(first) and (now - first[0]).total_seconds() <= 7200 and req_now - first[1] >= gain_min - 1e-6
-                ranked = [t for t in ranked
-                          if 2 ** t[2]["demand"] - 1 >= bypass - 1e-6 or gained(t[0].post.post_id, 2 ** t[2]["demand"] - 1)]
+                ranked = [t for t in ranked if first_tier(t)]
                 print(f"Pacing: {recent} notes in the last {pace_h:g}h (share {allowed}); only posts with {bypass:g}+ "
                       f"note requests or {gain_min:g}+ gained within 2h of first sight: {len(ranked)}")
     # Posts nobody has requested a note on wait in the feed until someone does. Of feed posts under 8h old at first
