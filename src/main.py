@@ -256,19 +256,20 @@ def main(
     max_age = float(os.getenv("MAX_POST_AGE_H") or 8)
     if not dry_run and not test_mode:
         ranked = [t for t in ranked if t[2]["age_h"] < max_age]
-        # Spread the daily cap over the day: posts under 8h old reach the feed all day (70 to 110 a day,
-        # Dec 9-14), and on Dec 14 eight of the ten notes went out within two hours. Once the share of the
-        # cap for the last PACE_HOURS is used, only posts with PACE_BYPASS_REQUESTS or more note requests
-        # are researched (requests at first sight was the strongest single signal; such posts are rare).
+        # The daily cap goes first to posts with PACE_BYPASS_REQUESTS or more note requests, or whose requests grew
+        # after we first saw them: these are researched as soon as they appear. 8 to 31 posts a day arrive under 8h
+        # old with two or more requests (Dec 9-16), and the writer produces a note for about half the posts it
+        # researches, so they use roughly half the cap. Posts with a single request fill the rest, at no more than
+        # PACE_FILL of the cap's even share per PACE_HOURS, so that the cap is not spent before such posts arrive.
         pace_h = float(os.getenv("PACE_HOURS") or 6)
         if daily_cap and pace_h:
-            allowed = math.ceil(daily_cap * pace_h / 24)
+            allowed = math.ceil(daily_cap * pace_h / 24 * float(os.getenv("PACE_FILL") or 0.5))
             recent = ledger.submitted_last_hours(pace_h, test_mode=test_mode)
             if recent >= allowed:
                 # Also skips the pacing: a post that gained note requests within 2h of first sight. Of 1,807 feed
                 # posts (Dec 9-13), those gaining 1 request had a Helpful note 18.6% of the time (43 posts),
                 # 4 or more 33.3% (15), against 10.0% for posts that gained none (fit_selection, run 49477684181).
-                bypass = float(os.getenv("PACE_BYPASS_REQUESTS") or 4)
+                bypass = float(os.getenv("PACE_BYPASS_REQUESTS") or 2)
                 gain_min = float(os.getenv("PACE_BYPASS_GAIN") or 1)
                 seen_req, now = ledger.first_seen_requests(), datetime.now(timezone.utc)
                 def gained(pid, req_now):
