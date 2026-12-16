@@ -208,3 +208,40 @@ g = np.array([gain(r) for r in posts])
 for lo, hi in [(0, 1), (1, 2), (2, 4), (4, 1e9)]:
     sel = (g >= lo) & (g < hi)
     if sel.sum(): print(f"  +{lo}{'' if hi > 1e8 else '-' + str(hi - 1)}: {sel.sum()} posts, {100 * y[sel].mean():.1f}%")
+
+# Request speed and its change, for posts under 8h old at first sight: requests per hour of the post's age when it
+# reached the feed, requests added in the first and the second hour in the feed, and whether the second hour added more.
+def window(r, lo_s, hi_s):
+    """Requests added between lo_s and hi_s seconds after first sight; None if no observation falls in or after it."""
+    o = sorted(obs.get(r["post_id"], [])); t0 = datetime.fromisoformat(o[0][0])
+    at = lambda s: next((2 ** d - 1 for ts, d, _ in reversed(o) if (datetime.fromisoformat(ts) - t0).total_seconds() <= s), None)
+    last = (datetime.fromisoformat(o[-1][0]) - t0).total_seconds()
+    return None if last < hi_s * 0.75 else max(at(hi_s) - at(lo_s), 0.0)
+def table(title, groups):
+    print(title)
+    for name, sel in groups:
+        if sel.sum(): print(f"  {name}: {sel.sum()} posts, {100 * y[sel].mean():.1f}%")
+v0 = req / np.maximum(age, 0.5)
+h1 = np.array([np.nan if (w := window(r, 0, 3600)) is None else w for r in posts])
+h2 = np.array([np.nan if (w := window(r, 3600, 7200)) is None else w for r in posts])
+m30 = np.array([np.nan if (w := window(r, 0, 1800)) is None else w for r in posts])
+table("Helpful rate by requests per hour of age at first sight (under 8h):",
+      [(f"{lo:g}-{hi:g}/h" if hi < 1e8 else f"{lo:g}+/h", young & (v0 >= lo) & (v0 < hi)) for lo, hi in [(0, 1e-9), (1e-9, 0.25), (0.25, 0.5), (0.5, 1), (1, 1e9)]])
+two = young & (req >= 2 - 1e-6); one = young & (req >= 1 - 1e-6) & ~two; fast = v0 >= 0.5
+table("requests at first sight x speed at first sight (under 8h):",
+      [("2+ requests, 0.5+/h", two & fast), ("2+ requests, slower", two & ~fast), ("1 request, 0.5+/h", one & fast), ("1 request, slower", one & ~fast)])
+seen1 = young & ~np.isnan(h1)
+table("requests at first sight x requests added in the first hour in the feed (under 8h, observed for an hour):",
+      [("2+ and added", seen1 & two & (h1 > 0)), ("2+ and none added", seen1 & two & (h1 == 0)),
+       ("1 and added", seen1 & one & (h1 > 0)), ("1 and none added", seen1 & one & (h1 == 0)),
+       ("0 and added", seen1 & (req < 1 - 1e-6) & (h1 > 0)), ("0 and none added", seen1 & (req < 1 - 1e-6) & (h1 == 0))])
+seen30 = young & ~np.isnan(m30)
+table("requests added in the first 30 minutes in the feed (under 8h):",
+      [("added", seen30 & (m30 > 0)), ("none", seen30 & (m30 == 0))])
+seen2 = young & ~np.isnan(h1) & ~np.isnan(h2)
+table("change of request speed: second hour in the feed against the first (under 8h, observed for two hours):",
+      [("second hour added more", seen2 & (h2 > h1)), ("same, both adding", seen2 & (h2 == h1) & (h1 > 0)),
+       ("second hour added fewer", seen2 & (h2 < h1)), ("none in either hour", seen2 & (h1 == 0) & (h2 == 0))])
+total2 = req + np.nan_to_num(h1)
+table("requests one hour after first sight (under 8h, observed for an hour):",
+      [(f"{lo}-{hi - 1}" if hi < 1e8 else f"{lo}+", seen1 & (total2 >= lo - 1e-6) & (total2 < hi - 1e-6)) for lo, hi in [(0, 1), (1, 2), (2, 3), (3, 5), (5, 1e9)]])
