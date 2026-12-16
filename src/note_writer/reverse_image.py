@@ -23,7 +23,9 @@ from data_models import PostWithContext
 ENDPOINT = "https://vision.googleapis.com/v1/images:annotate"
 MONTHLY_CAP = int(os.getenv("VISION_MONTHLY_CAP", "900"))
 DAILY_CAP = int(os.getenv("VISION_DAILY_CAP", "30"))
-MAX_PAGES = 8
+# Fact-check pages are usually partial matches and fell after the full-match reposts when 8 were kept; with 15,
+# contradicting notes on 120 media posts went from 8 to 6.
+MAX_PAGES = 15
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 _budget_lock = threading.Lock()
 

@@ -214,7 +214,7 @@ def research_post_and_write_note(
     post_with_context: PostWithContext,
 ) -> NoteResult:
     trace: list[dict] = []
-    agent_loop.start_post()
+    agent_loop.start_post(media=any(p.media for p in [post_with_context.post, post_with_context.quoted_post, post_with_context.in_reply_to_post] if p))
 
     def finish(**fields) -> NoteResult:
         return NoteResult(validation_trace=trace, **fields)

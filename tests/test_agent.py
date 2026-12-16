@@ -90,3 +90,26 @@ class Dispatch(unittest.TestCase):
         self.assertTrue(dispatch.should_start([(6.0, ago(1))], now, cfg)[0])
         self.assertTrue(dispatch.should_start([(1.0, ago(1))] * 3, now, cfg)[0])
         self.assertTrue(dispatch.should_start([(1.0, ago(61))], now, cfg)[0])
+
+
+class FactCheckSearch(unittest.TestCase):
+    def test_query_is_limited_to_fact_check_sites_and_counts_as_a_search(self):
+        from unittest.mock import patch
+        from agent import tools
+        with patch.object(tools, "web_search", return_value={"results": []}) as ws:
+            tools.fact_check_search("Eiffel Tower moved")
+        q = ws.call_args.args[0]
+        self.assertTrue(q.startswith("Eiffel Tower moved "))
+        self.assertIn("site:snopes.com", q)
+        self.assertIn("site:maldita.es", q)
+
+    def test_offered_only_for_posts_with_media(self):
+        import os
+        from unittest.mock import patch
+        from agent import tools
+        with patch.dict(os.environ, {"SEARCH_PROVIDER": "keenable"}):
+            loop.start_post(media=False)
+            self.assertNotIn("fact_check_search", tools.available())
+            loop.start_post(media=True)
+            self.assertIn("fact_check_search", tools.available())
+            loop.start_post()

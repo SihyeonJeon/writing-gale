@@ -29,8 +29,9 @@ HOSTS: Dict[str, int] = {}  # calls per hosting provider, when the endpoint name
 _post = threading.local()  # one post per worker thread: its searches are counted across draft, repair and review
 
 
-def start_post() -> None:
+def start_post(media: bool = False) -> None:
     _post.searches = 0
+    toolbox.POST.media = media
 
 
 def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dict] = None) -> Dict:
@@ -104,10 +105,10 @@ def run(system: str, user: Dict, chat: Chat = http_chat, registry: Optional[Dict
             name = call["function"]["name"]
             try:
                 args = json.loads(call["function"].get("arguments") or "{}")
-                if name == "web_search" and getattr(_post, "searches", 0) >= SEARCHES_PER_POST:
+                if name in ("web_search", "fact_check_search") and getattr(_post, "searches", 0) >= SEARCHES_PER_POST:
                     result = {"error": f"the {SEARCHES_PER_POST} searches for this post are used; read the pages already found"}
                 else:
-                    if name == "web_search":
+                    if name in ("web_search", "fact_check_search"):
                         _post.searches = getattr(_post, "searches", 0) + 1
                     result = registry[name].fn(**args) if name in registry else {"error": f"unknown tool {name}"}
             except toolbox.SearchUnavailable:

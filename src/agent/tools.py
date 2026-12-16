@@ -12,6 +12,7 @@ what the model is offered: a tool whose service is not configured is left out, n
 
 import html
 import os
+import threading
 import time
 import re
 from dataclasses import dataclass
@@ -139,6 +140,29 @@ def web_search(query: str) -> Dict:
         return {"results": [{"title": i.get("title"), "url": i.get("url"), "snippet": _text(i.get("snippet") or i.get("description") or "")[:600],
                              "date": (i.get("published_at") or "")[:10]} for i in r.json().get("results", [])]}
     return {"error": "no web search provider is configured"}
+
+
+# What the post being researched carries; set per post by loop.start_post. The fact-check search is offered only for
+# posts with a photo or video: there it named AI-generated media more often with fewer contradicting notes (120 media
+# posts), while on text-only posts it came with more contradicting notes in two runs.
+POST = threading.local()
+
+
+# Fact-checking sites whose citing notes were rarely rated Not Helpful in the public data (English notes,
+# 2026-07..11): each cited by 80+ notes, at most 1 Not Helpful per 100 notes, 95%+ Helpful among decided ones.
+FACT_CHECK_SITES = [
+    "snopes.com", "leadstories.com", "afp.com", "politifact.com", "factcheck.org", "fullfact.org",
+    "reuters.com/fact-check", "factly.in", "factcrescendo.com", "boomlive.in", "maldita.es", "misbar.com",
+    "boatos.org", "altnews.in", "factcheckcenter.jp", "africacheck.org", "newschecker.in", "newtral.es",
+]
+
+
+@register("fact_check_search", "Search published fact-checks (Snopes, AFP, Reuters Fact Check, PolitiFact, Full Fact, Maldita and others) "
+          "for a claim, in any language. Returns titles, URLs and snippets.",
+          {"query": {"type": "string", "description": "the claim or its key names and words"}}, ["query"],
+          ready=lambda: REGISTRY["web_search"].ready() and getattr(POST, "media", False))
+def fact_check_search(query: str) -> Dict:
+    return web_search(query + " " + " OR ".join("site:" + d for d in FACT_CHECK_SITES))
 
 
 _gdelt_last = [0.0]
