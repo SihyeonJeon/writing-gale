@@ -245,7 +245,7 @@ def main(
             author_observed_at=author.observed_at.isoformat() if author else None,
             post_created_at=p.post.created_at.isoformat(),
             post_public_metrics=p.post.public_metrics,
-            topics=p.post.topics, urls=p.post.urls, media_note=p.post.media_note,
+            topics=p.post.topics, urls=p.post.urls, media_note=p.post.media_note, lang=p.post.lang,
             suggested_urls=[link.get("url") for link in p.suggested_source_links_with_counts[:5]],
             **{k: round(v, 3) for k, v in parts.items()},
         )

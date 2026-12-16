@@ -92,6 +92,11 @@ def _age_hours(pwc: PostWithContext, now: datetime) -> float:
     return max(0.0, (now - pwc.post.created_at).total_seconds() / 3600)
 
 
+# Share of notes rated Helpful by note language, relative to English, in the public notes of Nov 1 - Dec 11 2026
+# (en 7.4% of 93,824; ar 4.5% of 3,562; hi 2.0% of 353). Other languages with 2,000+ notes were within 7.4-10.7%.
+LANG_RATE = {"ar": 0.61, "hi": 0.27}
+
+
 def score_post(
     pwc: PostWithContext, now: datetime | None = None, first_seen: datetime | None = None,
     previous_observation: dict | None = None,
@@ -128,6 +133,7 @@ def score_post(
     parts["checkable"] = checkable_weight(pwc)
     parts["request_notes"] = float(len(pwc.note_request_suggestions))  # logged separately for later fits
     parts["request_links"] = float(len(pwc.suggested_source_links_with_counts))
+    parts["lang_rate"] = LANG_RATE.get(pwc.post.lang, 1.0)
     parts["arrival"] = next((w for limit, w in ARRIVAL_BY_FEED_H if in_feed_h < limit), ARRIVAL_OLDEST)
     # Topic, media and checkability did not separate posts (AUC about 0.5); they stay in the log for later fits.
     # Requests, quotes per hour and X's 24h view projection (xai-org/x-algorithm home-mixer/util/popular_posts.rs),
@@ -139,7 +145,7 @@ def score_post(
     views_24h = lg(m.get("impression_count", 0) * (1 - 2 ** (-24 / 8)) / (1 - 2 ** (-max(age, 0.5) / 8)))
     z = (parts["demand"] - 1.563) / 1.358 + (q_h - 0.548) / 0.468 + (views_24h - 5.645) / 0.640
     parts["quotes_per_h"], parts["views_24h"], parts["z"] = q_h, views_24h, z
-    score = parts["fresh"] * parts["arrival"] * math.exp(0.5 * z) * (1 + 0.001 * parts["spread"])
+    score = parts["fresh"] * parts["arrival"] * parts["lang_rate"] * math.exp(0.5 * z) * (1 + 0.001 * parts["spread"])
     parts["age_h"] = round(age, 2)
     parts["in_feed_h"] = round(in_feed_h, 2)
     parts["velocity"] = round(velocity, 1)

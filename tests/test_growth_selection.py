@@ -96,3 +96,16 @@ class FirstSeenRequests(unittest.TestCase):
                 f.write(json.dumps({'ts': now.isoformat(), 'post_id': '7', 'decision': 'feed_observed', 'demand': 2.0}) + '\n')
             ts, req = ledger.first_seen_requests()['7']
             self.assertAlmostEqual(req, 1.0)
+
+
+class LanguageRate(unittest.TestCase):
+    def test_low_rate_language_scores_lower(self):
+        import selection
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 17, tzinfo=timezone.utc)
+        base = dict(post_id="1", author_id="2", created_at=now, text="claim text here with numbers 1234", media=[])
+        from data_models import Post, PostWithContext
+        s_en, _ = selection.score_post(PostWithContext(post=Post(lang="en", **base)), now)
+        s_ar, parts = selection.score_post(PostWithContext(post=Post(lang="ar", **base)), now)
+        self.assertAlmostEqual(s_ar / s_en, 0.61, places=2)
+        self.assertEqual(parts["lang_rate"], 0.61)

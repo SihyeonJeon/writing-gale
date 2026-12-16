@@ -60,6 +60,7 @@ class Post(BaseModel):
     topics: List[str] = []
     urls: List[str] = []
     media_note: bool = False
+    lang: str = ""
 
 
 class PostWithContext(BaseModel):

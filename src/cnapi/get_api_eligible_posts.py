@@ -23,7 +23,7 @@ def _fetch_posts_eligible_for_notes(
         "/2/notes/search/posts_eligible_for_notes"
         f"?test_mode={'true' if test_mode else 'false'}"
         f"&max_results={max_results}"
-        "&tweet.fields=author_id,created_at,referenced_tweets,media_metadata,note_tweet,note_request_suggestions,suggested_source_links_with_counts,public_metrics,possibly_sensitive,context_annotations,entities,matched_media_notes"
+        "&tweet.fields=author_id,created_at,referenced_tweets,media_metadata,note_tweet,note_request_suggestions,suggested_source_links_with_counts,public_metrics,possibly_sensitive,lang,context_annotations,entities,matched_media_notes"
         "&expansions=author_id,attachments.media_keys,referenced_tweets.id,referenced_tweets.id.author_id,referenced_tweets.id.attachments.media_keys"
         "&user.fields=id,name,username,verified,public_metrics"
         "&media.fields=alt_text,duration_ms,height,media_key,preview_image_url,public_metrics,type,url,width,variants"
@@ -67,6 +67,7 @@ def _parse_individual_post(
         topics=list(dict.fromkeys(a["entity"]["name"] for a in item.get("context_annotations") or [] if a.get("entity", {}).get("name")))[:12],
         urls=list(dict.fromkeys(u.get("expanded_url") or u.get("url") for u in (item.get("entities") or {}).get("urls") or [] if u.get("expanded_url") or u.get("url")))[:5],
         media_note=bool(item.get("matched_media_notes")),
+        lang=item.get("lang") or "",
     )
     return post
 
