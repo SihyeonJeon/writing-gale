@@ -143,6 +143,7 @@ def normalize_note(text: str) -> str:
             continue
         body.append(part)
     prose = re.sub(r"\s+", " ", "".join(body))
+    prose = re.sub(r"\s*[(\[（]\s*[)\]）]", "", prose)  # "(link)" leaves "()" once the link is lifted out
     prose = re.sub(r"\s+([.,;:!?])", r"\1", prose)
     prose = re.sub(r"([.!?])[.,;:]+", r"\1", prose)  # "sentence. ." left where a link was lifted out
     prose = PREFIX_RE.sub("", prose).strip(" ,;:")

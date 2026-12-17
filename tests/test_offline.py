@@ -57,6 +57,7 @@ class Gates(unittest.TestCase):
             "From 2019 \u2014 not 2024\n\nhttps://a.com/x\u2013y",
         )
         self.assertEqual(normalize_note("Rose 3\u20135% https://b.org"), "Rose 3\u20135%\n\nhttps://b.org")
+        self.assertEqual(normalize_note("Seen on a site (https://a.com/x) and more."), "Seen on a site and more.\n\nhttps://a.com/x")
         # a link in the middle moves to the end, each link on its own line, no leftover punctuation
         self.assertEqual(
             normalize_note("From a 1981 book. https://a.org/b No other record exists. https://c.org/d."),
