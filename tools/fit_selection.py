@@ -42,7 +42,7 @@ def rows(paths):
                     yield from csv.DictReader(io.TextIOWrapper(f, "utf-8", newline=""), delimiter="\t")
 
 
-first, obs = {}, {}
+first, obs, snaps = {}, {}, {}
 for line in open(sys.argv[1]):
     try:
         r = json.loads(line)
@@ -52,6 +52,10 @@ for line in open(sys.argv[1]):
         first[r["post_id"]] = r
     if r.get("decision") in ("seen", "feed_observed") and r.get("post_id"):
         obs.setdefault(r["post_id"], []).append((r["ts"], float(r.get("demand") or 0), float(r.get("age_h") or 0)))
+        if float(first.get(r["post_id"], r).get("age_h") or 0) < 8:  # full snapshots only for posts young at first sight
+            m_ = r.get("post_public_metrics") or {}
+            snaps.setdefault(r["post_id"], []).append((datetime.fromisoformat(r["ts"]).timestamp(), float(r.get("demand") or 0),
+                                                       float(r.get("age_h") or 0), float(m_.get("impression_count") or 0), float(m_.get("quote_count") or 0)))
 print(f"posts first seen in our feed: {len(first)}, from {min(r['ts'] for r in first.values())[:10]} to {max(r['ts'] for r in first.values())[:10]}")
 
 # Supply and feed delay, from every post first seen (no outcome needed).
@@ -245,3 +249,128 @@ table("change of request speed: second hour in the feed against the first (under
 total2 = req + np.nan_to_num(h1)
 table("requests one hour after first sight (under 8h, observed for an hour):",
       [(f"{lo}-{hi - 1}" if hi < 1e8 else f"{lo}+", seen1 & (total2 >= lo - 1e-6) & (total2 < hi - 1e-6)) for lo, hi in [(0, 1), (1, 2), (2, 3), (3, 5), (5, 1e9)]])
+
+
+# A probability for every look at a post, and what picking by it would have chosen.
+# One row per observation of a post (under 8h old at first sight, up to 3h in the feed, 10+ minutes apart): requests
+# now, requests gained since first sight, time in the feed, age, projected views, quotes per hour. Each day's rows are
+# predicted by a logistic fit on the other days, so every probability below is out of sample.
+SNAP = ["requests now (log2)", "gained since first sight (log2)", "hours in feed (log1p)", "age, h (log10)", "projected 24h views (log)", "quotes per hour (log)"]
+def snap_x(s, s0):
+    t, d, a, imp, quo = s
+    g = max((2 ** d - 1) - (2 ** s0[1] - 1), 0.0)
+    return [d, math.log2(1 + g), math.log1p((t - s0[0]) / 3600), lg(a),
+            lg(imp * (1 - 2 ** (-24 / 8)) / (1 - 2 ** (-max(a, 0.5) / 8))), lg(quo / max(a, 0.5))]
+lab = {r["post_id"]: int(v) for r, v in zip(posts, y)}
+R = []  # post, day, t, feed_h, age, requests now, gain, x
+for pid, ss in snaps.items():
+    if pid not in lab: continue
+    ss = sorted(ss); last = -1e18
+    for s in ss:
+        if s[2] >= 8 or s[0] - ss[0][0] > 3 * 3600: break
+        if s[0] - last < 600: continue
+        last = s[0]; x = snap_x(s, ss[0])
+        R.append((pid, first[pid]["ts"][:10], s[0], (s[0] - ss[0][0]) / 3600, s[2], 2 ** s[1] - 1, max((2 ** s[1] - 1) - (2 ** ss[0][1] - 1), 0.0), x))
+SX = np.array([r[7] for r in R]); SY = np.array([lab[r[0]] for r in R]); days = np.array([r[1] for r in R])
+per_post = Counter(r[0] for r in R); SW = np.array([1 / per_post[r[0]] for r in R])
+print(f"\nprobability per observation: {len(per_post)} posts, {len(R)} observations, {sum(lab[p_] for p_ in per_post)} posts with a Helpful note, days {sorted(set(days))}")
+oof = np.zeros(len(R))
+for d_ in sorted(set(days)):
+    tr_, te_ = days != d_, days == d_
+    if SY[tr_].sum() < 10: continue
+    sc_ = StandardScaler().fit(SX[tr_]); oof[te_] = LogisticRegression(max_iter=2000).fit(sc_.transform(SX[tr_]), SY[tr_], sample_weight=SW[tr_]).predict_proba(sc_.transform(SX[te_]))[:, 1]
+feed = np.array([r[3] for r in R])
+def wilson(k_, n_):
+    if not n_: return (0, 0)
+    ph = k_ / n_; z_ = 1.96; den = 1 + z_ * z_ / n_; mid = (ph + z_ * z_ / 2 / n_) / den; half = z_ * math.sqrt(ph * (1 - ph) / n_ + z_ * z_ / 4 / n_ / n_) / den
+    return (100 * (mid - half), 100 * (mid + half))
+print("out-of-sample AUC of the probability, by time in the feed at the observation:")
+for lo, hi in [(0, 0.01), (0.01, 0.5), (0.5, 1), (1, 2), (2, 3)]:
+    sel = (feed >= lo) & (feed < hi)
+    if sel.sum() and 0 < SY[sel].sum() < sel.sum():
+        print(f"  {lo:g}-{hi:g}h: {sel.sum()} observations, AUC {roc_auc_score(SY[sel], oof[sel]):.3f}; requests-now alone {roc_auc_score(SY[sel], SX[sel, 0]):.3f}")
+print("calibration, last observation of each post within its first hour in the feed (predicted vs share with a Helpful note):")
+last1 = {}
+for i, r in enumerate(R):
+    if r[3] <= 1: last1[r[0]] = i
+idx = np.array(sorted(last1.values())); order = idx[np.argsort(oof[idx])]
+for part in np.array_split(order, 5):
+    k_ = int(SY[part].sum()); lo_, hi_ = wilson(k_, len(part))
+    print(f"  predicted {100 * oof[part].mean():.1f}% ({100 * oof[part].min():.1f}-{100 * oof[part].max():.1f}): {len(part)} posts, {100 * k_ / len(part):.1f}% (95% {lo_:.0f}-{hi_:.0f})")
+
+# Replay: every 5 minutes each rule sees the latest observation of every post still in the feed and picks posts to
+# research. Rules are compared on the share of picked posts that got a Helpful note, at the same number of picks.
+arrival = lambda h: next((w for lim, w in [(0.25, 1.0), (1.0, 0.75), (3.0, 0.46), (12.0, 0.30)] if h < lim), 0.19)
+fresh = lambda a: next((w for lim, w in [(1, 0.80), (2, 0.95), (8, 1.00), (12, 0.83), (24, 0.67)] if a < lim), 0.59)
+cur_score = lambda r: fresh(r[4]) * arrival(r[3]) * math.exp(0.5 * ((r[7][0] - 1.563) / 1.358 + (r[7][5] - 0.548) / 0.468 + (r[7][4] - 5.645) / 0.640))
+by_post = defaultdict(list)
+for i, r in enumerate(R): by_post[r[0]].append(i)
+t_lo, t_hi = min(r[2] for r in R), max(r[2] for r in R)
+def replay(rule, budget_24h=None):
+    """rule(tick_rows, state) -> indices of R to pick now, best first. Returns picked observation indices."""
+    picked, when, ptr, state = {}, [], {p_: 0 for p_ in by_post}, {"fills": []}
+    t = t_lo
+    while t <= t_hi + 300:
+        rows_ = []
+        for p_, ii in by_post.items():
+            if p_ in picked: continue
+            while ptr[p_] + 1 < len(ii) and R[ii[ptr[p_] + 1]][2] <= t: ptr[p_] += 1
+            i = ii[ptr[p_]]
+            if R[i][2] <= t and t - R[i][2] < 900: rows_.append(i)
+        for i in rule(rows_, state, t)[:5]:
+            if budget_24h and sum(1 for w in when if t - w < 86400) >= budget_24h: break
+            picked[R[i][0]] = i; when.append(t)
+        t += 300
+    return list(picked.values())
+def tiers(rows_, state, t):
+    first_t = [i for i in rows_ if (R[i][6] >= 1 and R[i][3] <= 2) or R[i][5] >= 4 - 1e-6]
+    state["fills"] = [w for w in state["fills"] if t - w < 6 * 3600]
+    room = max(0, 4 - len(state["fills"]))  # two notes per six hours is about four researched posts
+    fill = sorted((i for i in rows_ if i not in first_t and R[i][5] >= 1 - 1e-6), key=lambda i: -cur_score(R[i]))[:room]
+    state["fills"] += [t] * len(fill)
+    return sorted(first_t, key=lambda i: -cur_score(R[i])) + fill
+def by_value(tau):
+    return lambda rows_, state, t: sorted((i for i in rows_ if oof[i] * arrival(R[i][3]) >= tau), key=lambda i: -oof[i] * arrival(R[i][3]))
+def by_p(tau):
+    return lambda rows_, state, t: sorted((i for i in rows_ if oof[i] >= tau), key=lambda i: -oof[i])
+def report(name, picks):
+    k_ = sum(lab[R[i][0]] for i in picks); n_ = len(picks); lo_, hi_ = wilson(k_, n_)
+    w = sorted(60 * R[i][3] for i in picks) or [0]
+    ev = sum(lab[R[i][0]] * arrival(R[i][3]) for i in picks) / max(n_, 1)
+    print(f"  {name:46} {n_:>4} picks ({n_ / len(set(days)):.1f}/day), Helpful-noted {100 * k_ / max(n_, 1):.1f}% (95% {lo_:.0f}-{hi_:.0f}), "
+          f"minutes in feed at pick median {w[len(w) // 2]:.0f}, timing-weighted {100 * ev:.1f}%")
+    return n_
+print("replay over the same posts:")
+n_t = report("rules in use (growing first, fill 2 per 6h)", replay(tiers))
+def match(make, target):
+    lo_, hi_ = 0.0, 1.0
+    for _ in range(18):
+        mid = (lo_ + hi_) / 2
+        if len(replay(make(mid))) > target: lo_ = mid
+        else: hi_ = mid
+    return hi_
+for target, label in [(n_t, "same picks as the rules in use"), (21 * len(set(days)), "21 picks a day")]:
+    tv, tp = match(by_value, target), match(by_p, target)
+    report(f"probability x timing weight >= {tv:.3f} ({label})", replay(by_value(tv)))
+    report(f"probability >= {tp:.3f} ({label})", replay(by_p(tp)))
+report("current score, best first, 21 a day", replay(lambda rows_, state, t: sorted((i for i in rows_ if R[i][5] >= 1 - 1e-6), key=lambda i: -cur_score(R[i]))[:1], budget_24h=21))
+print("posts per day whose probability x timing weight ever reaches a level (what a threshold lets through):")
+peak = defaultdict(float)
+for i, r in enumerate(R): peak[r[0]] = max(peak[r[0]], oof[i] * arrival(r[3]))
+for tau in [0.05, 0.08, 0.10, 0.12, 0.15, 0.20, 0.25, 0.30]:
+    hit = [p_ for p_, v in peak.items() if v >= tau]
+    if hit: print(f"  >= {tau:.2f}: {len(hit) / len(set(days)):.1f} posts/day, {100 * sum(lab[p_] for p_ in hit) / len(hit):.1f}% Helpful-noted")
+sc_all = StandardScaler().fit(SX); m_all = LogisticRegression(max_iter=2000).fit(sc_all.transform(SX), SY, sample_weight=SW)
+print("fit on all days (logit = intercept + sum coef * (x - mean) / scale):")
+for n_, c, sc__, mu in zip(SNAP, m_all.coef_[0], sc_all.scale_, sc_all.mean_):
+    print(f"  {n_:34} coef {c:+.4f} mean {mu:.4f} scale {sc__:.4f}")
+print(f"  intercept {m_all.intercept_[0]:+.4f}")
+B = np.random.default_rng(0); ids = list(per_post); coefs = []
+for _ in range(200):  # posts resampled with replacement, for the spread of each coefficient
+    take = Counter(B.choice(len(ids), len(ids)).tolist())
+    cnt = {ids[j]: c for j, c in take.items()}; w_ = np.array([cnt.get(r[0], 0) for r in R]) * SW
+    coefs.append(LogisticRegression(max_iter=2000).fit(sc_all.transform(SX), SY, sample_weight=w_).coef_[0])
+coefs = np.array(coefs)
+print("coefficient spread over 200 resamples of posts (2.5%, 97.5%):")
+for j, n_ in enumerate(SNAP):
+    print(f"  {n_:34} {np.percentile(coefs[:, j], 2.5):+.3f} .. {np.percentile(coefs[:, j], 97.5):+.3f}")
