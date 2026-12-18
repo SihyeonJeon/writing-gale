@@ -57,7 +57,10 @@ def banned_url(url: str) -> bool:
     h = _host(url)
     if h == "google.com" and "/search" in url:
         return True
-    if h in {"x.com", "twitter.com"} and urlparse(url).path.strip("/").split("/")[0].lower() == "grok":
+    path = urlparse(url).path.strip("/").lower()
+    # x.com/i/trending pages are machine-written summaries: 3.7% of the 187 notes citing one were rated
+    # Helpful and 3.7% Not Helpful, against 7.8% and 1.1% for other notes (public notes, Nov 1 - Dec 11 2026).
+    if h in {"x.com", "twitter.com"} and (path.split("/")[0] == "grok" or path.startswith(("i/trending", "i/grok"))):
         return True
     return any(h == d or h.endswith("." + d) for d in BANNED_DOMAINS)
 UA = (
@@ -150,6 +153,11 @@ def normalize_note(text: str) -> str:
     if not urls:
         return prose
     return (prose + "\n\n" if prose else "") + "\n".join(urls)
+
+
+def source_sites(text: str, post_id: str = "") -> set:
+    """Sites the note cites, leaving out a link to the post the note is about."""
+    return {_host(u) for u in extract_urls(text) if not (post_id and str(post_id) in u)} - {""}
 
 
 def _norm_url(url: str) -> str:

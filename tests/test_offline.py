@@ -396,17 +396,18 @@ class SourceRepair(unittest.TestCase):
 
         blocked = "https://blocked.example/story"
         public = "https://public.example/record"
+        second = "https://second.example/report"
         initial = {
             "decision": "WRITE NOTE",
-            "note_text": "The official record gives the date. " + blocked,
+            "note_text": "The official record gives the date. " + blocked + " " + second,
             "misleading_tags": ["factual_error"],
             "evidence": [],
             "assumptions": [],
-            "_cited_urls": [blocked, public],
+            "_cited_urls": [blocked, public, second],
         }
         repaired = {
             **initial,
-            "note_text": "The official record gives the date. " + public,
+            "note_text": "The official record gives the date. " + public + " " + second,
             "evidence": [{"fact": "The official record gives the date.", "url": public,
                           "quote": "The official record gives the date."}],
         }
@@ -503,3 +504,12 @@ class SubmissionReservation(unittest.TestCase):
              patch("main.ledger.record"), patch("main.submit_note") as submit:
             main._worker(post, test_mode=True, submit_guard=lambda: False)
         submit.assert_not_called()
+
+
+class SourceSites(unittest.TestCase):
+    def test_post_link_and_same_site_do_not_count_as_a_second_site(self):
+        from note_writer.gates import banned_url, source_sites
+        self.assertEqual(len(source_sites("Fact. https://a.com/x https://www.a.com/y https://x.com/u/status/123", "123")), 1)
+        self.assertEqual(len(source_sites("Fact. https://a.com/x https://b.org/y", "123")), 2)
+        self.assertTrue(banned_url("https://x.com/i/trending/2130000000000000000"))
+        self.assertFalse(banned_url("https://x.com/user/status/2130000000000000000"))

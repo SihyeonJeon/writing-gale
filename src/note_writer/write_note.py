@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from cnapi.evaluate_note import claim_opinion_score
 from data_models import MisleadingTag, NoteResult, PostWithContext, ProposedMisleadingNote
 from note_writer.critic import critique
-from note_writer.gates import banned_url, check_note, extract_urls, normalize_note, url_status
+from note_writer.gates import banned_url, check_note, extract_urls, normalize_note, source_sites, url_status
 from note_writer.llm_util import get_grok_search_json_response
 from note_writer import image_check, reverse_image
 from note_writer.media_search import describe_plan, query_plan
@@ -82,7 +82,9 @@ then your decision should be "WRITE NOTE" and note_text should be the proposed c
 
 The current research supplies every factual statement. Use the post's language.
 
-The note must contain text and the http(s) URL of each source its statements rest on, and at most 280 characters excluding URLs.
+The note must contain text and the http(s) URL of each source its statements rest on, and at most 280 characters excluding URLs. \
+Its statements rest on pages from two different sites; the post itself is not one of them. \
+A note about where the post's image or video comes from can rest on the one page that shows it.
 
 If you are writing a note, also identify which of the following misleading_tags apply to the post and note. \
 You may choose as many tags as apply, but you must choose at least one:
@@ -287,6 +289,16 @@ def research_post_and_write_note(
         gate = check_note(response["note_text"], seen_urls=seen_urls)
         problems += gate.problems
         problems += evidence_quote_problems(response.get("evidence", []))
+        # Notes citing one site were rated Not Helpful 2.5% of the time and Helpful 6.5%, against 0.5% and 7.7%
+        # with two or more sites; on the same post, 1.6% and 9.9% against 0.5% and 12.7% (9,577 posts).
+        # Notes tagged manipulated_media did as well with one site (Helpful 9.9% against 9.0%).
+        # Public notes, Nov 1 - Dec 11 2026.
+        if "manipulated_media" not in response["misleading_tags"] and \
+                len(source_sites(response["note_text"], post_with_context.post.post_id)) < 2:
+            problems.append(
+                "the note rests on one site. Cite a second page, from a different site and not the post itself, "
+                "that states the same correction"
+            )
         if not problems:
             # Only once the cheap checks pass: open the cited pages and look for the note's specifics.
             missing = unsupported_specifics(response["note_text"], also=post_with_context_description + " " + tool_text)

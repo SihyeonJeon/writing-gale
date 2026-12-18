@@ -14,10 +14,10 @@ class EvidenceQuotes(unittest.TestCase):
     def test_semantic_failure_revises_input_and_rechecks_the_repair(self):
         post = PostWithContext(post=Post(post_id='1', author_id='a', created_at='2026-11-28T00:00:00Z',
                                         text='A factual claim', media=[]))
-        draft = {'decision': 'WRITE NOTE', 'note_text': 'The blackout was staged. https://example.org/record',
+        draft = {'decision': 'WRITE NOTE', 'note_text': 'The blackout was staged. https://example.org/record https://example.net/report',
                  'misleading_tags': ['factual_error'], 'evidence': [], 'assumptions': [],
-                 '_cited_urls': ['https://example.org/record']}
-        repaired = {**draft, 'note_text': 'The original recording dates to 2020. https://example.org/record'}
+                 '_cited_urls': ['https://example.org/record', 'https://example.net/report']}
+        repaired = {**draft, 'note_text': 'The original recording dates to 2020. https://example.org/record https://example.net/report'}
         failed = {'submit': False, 'reason': 'A comment does not establish staging.',
                   'claim_checks': [{'claim': 'The blackout was staged.', 'kind': 'cause_or_intent',
                                     'established': False, 'support_role': 'third_party_interpretation'}]}
