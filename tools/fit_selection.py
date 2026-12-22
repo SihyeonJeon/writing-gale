@@ -110,10 +110,15 @@ for r in rows(notes_path):
     if r["tweetId"] in first:
         note_post[r["noteId"]] = r["tweetId"]
         noted[r["tweetId"]] = noted.get(r["tweetId"], 0) + 1
-helpful = set()
+helpful, unhelpful, note_status = set(), set(), {}
 for r in rows(fetch("noteStatusHistory")[0]):
-    if r["noteId"] in note_post and r["currentStatus"] == "CURRENTLY_RATED_HELPFUL":
+    if r["noteId"] not in note_post:
+        continue
+    note_status[r["noteId"]] = r["currentStatus"]
+    if r["currentStatus"] == "CURRENTLY_RATED_HELPFUL":
         helpful.add(note_post[r["noteId"]])
+    elif r["currentStatus"] == "CURRENTLY_RATED_NOT_HELPFUL":
+        unhelpful.add(note_post[r["noteId"]])
 # Posts seen in the last days before the data date have not had time to be rated (second argument, default 2).
 cut = datetime.combine(day, datetime.min.time(), timezone.utc) - timedelta(days=float(sys.argv[2]) if len(sys.argv) > 2 else 2)
 posts = sorted((r for r in first.values() if datetime.fromisoformat(r["ts"]) < cut), key=lambda r: r["ts"])
@@ -329,6 +334,17 @@ def tiers(rows_, state, t):
     fill = sorted((i for i in rows_ if i not in first_t and R[i][5] >= 1 - 1e-6), key=lambda i: -cur_score(R[i]))[:room]
     state["fills"] += [t] * len(fill)
     return sorted(first_t, key=lambda i: -cur_score(R[i])) + fill
+def variant(min_req=1.0, fill_room=4, growth=True, views_min=0.0, key=None):
+    """The rules in use with one part changed: request minimum, fill share, growth tier, projected-view floor, order."""
+    key = key or (lambda i: cur_score(R[i]))
+    def rule(rows_, state, t):
+        rows_ = [i for i in rows_ if R[i][5] >= min_req - 1e-6 and R[i][7][4] >= views_min]
+        first_t = [i for i in rows_ if growth and ((R[i][6] >= 1 and R[i][3] <= 2) or R[i][5] >= 4 - 1e-6)]
+        state["fills"] = [w for w in state["fills"] if t - w < 6 * 3600]
+        fill = sorted((i for i in rows_ if i not in first_t), key=lambda i: -key(i))[:max(0, fill_room - len(state["fills"]))]
+        state["fills"] += [t] * len(fill)
+        return sorted(first_t, key=lambda i: -key(i)) + fill
+    return rule
 def by_value(tau):
     return lambda rows_, state, t: sorted((i for i in rows_ if oof[i] * arrival(R[i][3]) >= tau), key=lambda i: -oof[i] * arrival(R[i][3]))
 def by_p(tau):
@@ -338,10 +354,26 @@ def report(name, picks):
     w = sorted(60 * R[i][3] for i in picks) or [0]
     ev = sum(lab[R[i][0]] * arrival(R[i][3]) for i in picks) / max(n_, 1)
     print(f"  {name:46} {n_:>4} picks ({n_ / len(set(days)):.1f}/day), Helpful-noted {100 * k_ / max(n_, 1):.1f}% (95% {lo_:.0f}-{hi_:.0f}), "
+          f"Not-Helpful-noted {100 * sum(R[i][0] in unhelpful for i in picks) / max(n_, 1):.1f}%, "
           f"minutes in feed at pick median {w[len(w) // 2]:.0f}, timing-weighted {100 * ev:.1f}%")
     return n_
 print("replay over the same posts:")
 n_t = report("rules in use (growing first, fill 2 per 6h)", replay(tiers))
+V6, V63 = math.log10(1e6), math.log10(3e5)
+report("request minimum 2", replay(variant(min_req=2)))
+report("no fill (growing or 4+ only)", replay(variant(fill_room=0)))
+report("projected views 300k+", replay(variant(views_min=V63)))
+report("projected views 1M+", replay(variant(views_min=V6)))
+report("projected views 300k+, no request minimum", replay(variant(min_req=0, views_min=V63)))
+report("projected views 1M+, no request minimum", replay(variant(min_req=0, views_min=V6)))
+report("request minimum 2, projected views 300k+", replay(variant(min_req=2, views_min=V63)))
+print("requests x projected 24h views, last observation of each post within its first hour in the feed (share with a Helpful / Not Helpful note):")
+for rl, rh in [(0, 1), (1, 2), (2, 4), (4, 1e9)]:
+    cells = []
+    for vl, vh in [(0, 1e5), (1e5, 3e5), (3e5, 1e6), (1e6, 1e12)]:
+        ii = [i for i in idx if rl - 1e-6 <= R[i][5] < rh - 1e-6 and vl <= 10 ** R[i][7][4] < vh]
+        cells.append(f"{100 * sum(lab[R[i][0]] for i in ii) / len(ii):.0f}%/{100 * sum(R[i][0] in unhelpful for i in ii) / len(ii):.0f}% of {len(ii)}" if ii else "-")
+    print(f"  requests {rl}{'+' if rh > 1e8 else ''}: under 100k {cells[0]} | 100-300k {cells[1]} | 300k-1M {cells[2]} | 1M+ {cells[3]}")
 def match(make, target):
     lo_, hi_ = 0.0, 1.0
     for _ in range(18):
