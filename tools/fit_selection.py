@@ -360,6 +360,30 @@ def report(name, picks):
 print("replay over the same posts:")
 n_t = report("rules in use (growing first, fill 2 per 6h)", replay(tiers))
 V6, V63 = math.log10(1e6), math.log10(3e5)
+def either(views, order="growth", fill_room=0):
+    """Growing or 4+ requests, or at least one request and this many projected views; optionally some fill."""
+    def rule(rows_, state, t):
+        rows_ = [i for i in rows_ if R[i][5] >= 1 - 1e-6]
+        g = {i for i in rows_ if (R[i][6] >= 1 and R[i][3] <= 2) or R[i][5] >= 4 - 1e-6}
+        big = {i for i in rows_ if R[i][7][4] >= views}
+        state["fills"] = [w for w in state["fills"] if t - w < 6 * 3600]
+        fill = sorted((i for i in rows_ if i not in g | big), key=lambda i: -cur_score(R[i]))[:max(0, fill_room - len(state["fills"]))]
+        state["fills"] += [t] * len(fill)
+        return sorted(g | big, key=lambda i: (-(i in g) - (i in big), -cur_score(R[i]))) + fill
+    return rule
+span = sorted(set(days)); early = set(span[: len(span) // 2])
+for name, rule, budget in [("rules in use", tiers, None), ("rules in use, 20 a day", tiers, 20), ("request minimum 2", variant(min_req=2), None),
+                           ("growing or 4+ only", variant(fill_room=0), None), ("1+ request and 1M+ views only", variant(views_min=V6), None),
+                           ("growing, 4+, or 1M+ views", either(V6), None), ("growing, 4+, or 1M+ views, 20 a day", either(V6), 20),
+                           ("growing, 4+, or 600k+ views", either(math.log10(6e5)), None),
+                           ("growing, 4+, or 1M+ views, plus 1 fill per 6h", either(V6, fill_room=1), None)]:
+    picks = replay(rule, budget)
+    report(name, picks)
+    for lbl, part in (("first half", [i for i in picks if R[i][1] in early]), ("second half", [i for i in picks if R[i][1] not in early])):
+        k_ = sum(lab[R[i][0]] for i in part); lo_, hi_ = wilson(k_, len(part))
+        print(f"      {lbl}: {len(part)} picks, Helpful-noted {100 * k_ / max(len(part), 1):.1f}% (95% {lo_:.0f}-{hi_:.0f})")
+if len(sys.argv) > 3 and sys.argv[3] == "quick":
+    raise SystemExit(0)
 report("request minimum 2", replay(variant(min_req=2)))
 report("no fill (growing or 4+ only)", replay(variant(fill_room=0)))
 report("projected views 300k+", replay(variant(views_min=V63)))

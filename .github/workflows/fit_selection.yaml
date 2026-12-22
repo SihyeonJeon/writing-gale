@@ -4,6 +4,10 @@ name: Fit selection signals
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: full, or quick (rule comparison only)
+        default: full
 
 permissions:
   contents: read
@@ -22,7 +26,9 @@ jobs:
           key: writer-data-none
           restore-keys: writer-data-
       - name: Fit
+        env:
+          MODE: ${{ inputs.mode || 'full' }}
         run: |
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          uv run --with scikit-learn --with numpy tools/fit_selection.py data/ledger.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --with scikit-learn --with numpy tools/fit_selection.py data/ledger.jsonl 2 "$MODE" | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
