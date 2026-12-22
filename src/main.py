@@ -1,5 +1,4 @@
 import argparse
-import math
 from datetime import datetime, timezone
 import os
 import shutil
@@ -256,40 +255,25 @@ def main(
     max_age = float(os.getenv("MAX_POST_AGE_H") or 8)
     if not dry_run and not test_mode:
         ranked = [t for t in ranked if t[2]["age_h"] < max_age]
-        # The daily cap goes first to posts whose note requests are growing while they are in our feed: these are
-        # researched as soon as the growth shows. Of posts under 8h old at first sight (Dec 9-13), those that gained
-        # a request in their first hour in the feed got a Helpful note 37.5% of the time with two or more requests
-        # at first sight (24 posts) and 38.5% with one (13); those that gained none, 14.8% (54) and 15.5% (103).
-        # The count at first sight alone, requests per hour of the post's age, and whether the second hour added
-        # more than the first did not separate posts further (fit_selection run 49871964049). About eight such posts
-        # a day gain a request within two hours. Posts with PACE_BYPASS_REQUESTS or more requests also go at once
-        # (26.7% of 15). The other posts with a request fill the rest of the cap, at no more than PACE_FILL of its
-        # even share per PACE_HOURS, so that it is not spent before growing posts appear.
-        pace_h = float(os.getenv("PACE_HOURS") or 6)
-        if daily_cap and pace_h:
-            allowed = math.ceil(daily_cap * pace_h / 24 * float(os.getenv("PACE_FILL") or 0.5))
-            recent = ledger.submitted_last_hours(pace_h, test_mode=test_mode)
-            bypass = float(os.getenv("PACE_BYPASS_REQUESTS") or 4)
-            gain_min = float(os.getenv("PACE_BYPASS_GAIN") or 1)
-            seen_req, now = ledger.first_seen_requests(), datetime.now(timezone.utc)
-            def first_tier(t):
-                req_now, first = 2 ** t[2]["demand"] - 1, seen_req.get(str(t[0].post.post_id))
-                grew = bool(first) and (now - first[0]).total_seconds() <= 7200 and req_now - first[1] >= gain_min - 1e-6
-                return grew or req_now >= bypass - 1e-6
-            ranked.sort(key=lambda t: not first_tier(t))  # stable: score order is kept inside each tier
-            if recent >= allowed:
-                ranked = [t for t in ranked if first_tier(t)]
-                print(f"Pacing: {recent} notes in the last {pace_h:g}h (share {allowed}); only posts with {bypass:g}+ "
-                      f"note requests or {gain_min:g}+ gained within 2h of first sight: {len(ranked)}")
-    # Posts nobody has requested a note on wait in the feed until someone does. Of feed posts under 8h old at first
-    # sight (Dec 9-16), 10.3% of those with no request got a Helpful note from anyone (203 posts), against 17.2% with
-    # one (122) and 25.0% with two (48); 11 of our 32 notes of Dec 13-16 were on posts with none (fit_selection run
-    # 49864953513). About half of the 70-170 such posts a day carry a request, several times the daily limit.
-    min_requests = 0 if test_mode else float(os.getenv("MIN_REQUESTS") or 1)
-    waiting = len(ranked)
-    ranked = [t for t in ranked if 2 ** t[2]["demand"] - 1 >= min_requests - 1e-6]
-    if waiting != len(ranked):
-        print(f"  {waiting - len(ranked)} posts with fewer than {min_requests:g} note requests wait")
+        # Research only posts that raters are likely to be looking at: somebody has asked for a note, and either the
+        # requests are growing while the post is in our feed, there are REQUESTS_ALONE or more, or X's projection
+        # puts the post at VIEWS_24H_MIN or more views at 24 hours. Replayed over 1,305 feed posts of Dec 9-19, posts
+        # picked this way got a Helpful note 25.4% of the time (232 picks, 21 a day; 22.0% in the later half),
+        # against 19.9% (297; 16.1%) when other posts with a request filled the rest of the cap. A minimum of two
+        # requests did not help (20.6%; 14.0%). fit_selection run 51126219899.
+        views_min = float(os.getenv("VIEWS_24H_MIN") or 1_000_000)
+        alone = float(os.getenv("REQUESTS_ALONE") or 4)
+        seen_req, now = ledger.first_seen_requests(), datetime.now(timezone.utc)
+        def reasons(t):
+            """How many of growth (or many requests) and reach hold; 0 when the post is left alone."""
+            req_now, first = 2 ** t[2]["demand"] - 1, seen_req.get(str(t[0].post.post_id))
+            if req_now < 1 - 1e-6:
+                return 0
+            grew = bool(first) and (now - first[0]).total_seconds() <= 7200 and req_now - first[1] >= 1 - 1e-6
+            return int(grew or req_now >= alone - 1e-6) + int(10 ** t[2]["views_24h"] >= views_min)
+        young = len(ranked)
+        ranked = sorted((t for t in ranked if reasons(t)), key=lambda t: -reasons(t))  # stable: score order inside
+        print(f"  {len(ranked)} of {young} posts under {max_age:g}h have growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views")
     eligible_posts = [p for p, _, _ in ranked[:num_posts]]
     if skipped:
         print(f"  Skipping {len(skipped)} posts already handled (see data/ledger.jsonl)")

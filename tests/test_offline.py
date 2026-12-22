@@ -329,26 +329,36 @@ class TestNoteTarget(unittest.TestCase):
             self.assertEqual(len(reserved), 1)
 
 
-class RequestMinimum(unittest.TestCase):
-    def test_posts_without_a_note_request_wait(self):
+class PostsRatersLookAt(unittest.TestCase):
+    def test_growing_or_widely_seen_requested_posts_are_researched(self):
+        from datetime import datetime, timedelta, timezone
         from unittest.mock import patch
         import main
-        worked = []
-        posts = [_post("Official results announced", pid="1"), _post("Official figures announced", pid="2")]
-        posts[1].note_request_suggestions = ["this number is wrong"]
+        now = datetime.now(timezone.utc)
+        worked, posts = [], {}
+        # name: (requests now, impressions of a two-hour-old post)
+        for pid, (requests, views) in {"1": (0, 5_000_000), "2": (1, 1_000), "3": (1, 5_000_000), "4": (2, 1_000), "5": (4, 1_000),
+                                       "6": (2, 5_000_000)}.items():
+            post = _post(f"Official figures announced {pid}", pid=pid)
+            post.post.created_at = now - timedelta(hours=2)
+            post.post.public_metrics = {"impression_count": views, "quote_count": 0}
+            post.note_request_suggestions = ["this number is wrong"] * requests
+            posts[pid] = post
+        first = {pid: (now - timedelta(hours=1), 1.0) for pid in ("2", "3", "4", "6")}  # 4 and 6 went from one request to two
         with patch("main.outcomes.refresh", return_value=[]), \
              patch("main.ledger.all_records", return_value=[]), \
              patch("main.ledger.handled_post_ids", return_value=set()), \
              patch("main.ledger.first_seen", return_value={}), \
+             patch("main.ledger.first_seen_requests", return_value=first), \
              patch("main.ledger.latest_feed_observations", return_value={}), \
              patch("main.ledger.seen_post_ids", return_value=set()), \
              patch("main.ledger.submitted_last_24h", return_value=0), \
-             patch("main.ledger.submitted_last_hours", return_value=0), \
              patch("main.ledger.record"), \
-             patch("main.get_posts_eligible_for_notes", return_value=posts), \
+             patch("main.get_posts_eligible_for_notes", return_value=list(posts.values())), \
              patch("main._worker", side_effect=lambda post, *a, **k: worked.append(post.post.post_id)):
             main.main(num_posts=10, concurrency=1, test_mode=False)
-        self.assertEqual(worked, ["2"])
+        self.assertEqual(sorted(worked), ["3", "4", "5", "6"])
+        self.assertEqual(worked[0], "6")  # both reasons hold
 
 
 class SourceAccess(unittest.TestCase):
