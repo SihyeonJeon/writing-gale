@@ -1,0 +1,23 @@
+# Aggregate analysis only: which posts reward a note, from several sides.
+name: Model posts
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Restore writer state (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: writer-data-none
+          restore-keys: writer-data-
+      - run: uv run --no-project --with scikit-learn --with numpy python -u tools/model_posts.py data/ledger.jsonl
