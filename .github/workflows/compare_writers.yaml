@@ -1,0 +1,32 @@
+# Aggregate analysis only: how other API note writers pick posts and write, against our own ledger.
+name: Compare writers
+
+on:
+  workflow_dispatch:
+    inputs:
+      own:
+        required: true
+      writers:
+        description: comma-separated writer ids, best first
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Restore writer state (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: writer-data-none
+          restore-keys: writer-data-
+      - run: python3 -u tools/compare_writers.py data/ledger.jsonl "$OWN" "$WRITERS"
+        env:
+          OWN: ${{ inputs.own }}
+          WRITERS: ${{ inputs.writers }}
