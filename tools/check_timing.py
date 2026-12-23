@@ -243,3 +243,58 @@ for name, ok in RULES.items():
     waits = sorted((t - first[p]) / 60000 for p, t in pk)
     print(f"   {name}: {len(pk) / days:.0f}/day, Helpful-noted {sum(h) / len(h):.1%} (later half {sum(late) / max(1, len(late)):.1%}), place open {sum(is_open) / len(pk):.0%}, "
           f"no API note yet {sum(n == 0 for n in placed) / len(pk):.0%}, both Helpful-noted and open {sum(a and b for a, b in zip(h, is_open)) / len(pk):.1%}, wait median {waits[len(waits) // 2]:.0f} min")
+
+print("\n== Helpful rate of API notes by minutes from XL-feed entry to the note")
+LIMS = ((5, "0-5"), (15, "5-15"), (30, "15-30"), (60, "30-60"), (180, "60-180"), (480, "180-480"), (1e12, "480+"))
+for name, sel in (("top 10 writers", lambda w: w in top), ("other writers", lambda w: w not in top and w != own)):
+    tab = defaultdict(Counter)
+    for p, v in by_post.items():
+        for t, w, s in v:
+            if sel(w) and t < hi and p in feed and 0 < feed[p]["xl"] <= t:
+                b = next(i for i, (lim, _) in enumerate(LIMS) if (t - feed[p]["xl"]) / 60000 < lim)
+                tab[b]["n"] += 1; tab[b][s] += 1
+    print(f"   {name}: " + "; ".join(f"{LIMS[b][1]} min {tab[b][H] / tab[b]['n']:.1%} H {tab[b][NH] / tab[b]['n']:.1%} NH (n={tab[b]['n']})" for b in sorted(tab)))
+print("   on posts the current rule picks, by minutes from qualifying:")
+tab = defaultdict(Counter)
+for p in pool_:
+    if (q := when(p, RULES["current: growing, 4+, or 1+ with 1M+ views"])):
+        for t, w, s in by_post.get(p, []):
+            if w != own:
+                d = (t - q) / 60000
+                b = "0 before" if d < 0 else "1 0-30" if d < 30 else "2 30-120" if d < 120 else "3 120+"
+                tab[b]["n"] += 1; tab[b][s] += 1
+for b in sorted(tab):
+    print(f"      {b}: n={tab[b]['n']}, Helpful {tab[b][H] / tab[b]['n']:.1%}, Not Helpful {tab[b][NH] / tab[b]['n']:.1%}")
+
+import random
+print("\n== replay with 10 notes per rolling 24 h: which rule and how long a post may wait (20 draws; share = chance that research ends in a note)")
+CUR, GROW = RULES["current: growing, 4+, or 1+ with 1M+ views"], RULES["growing only"]
+for share in (1.0, 0.4):
+    for rname, ok in (("current", CUR), ("growing only", GROW)):
+        q = sorted((t, p) for p in pool_ if (t := when(p, ok)))
+        for limit in (1e9, 120, 60, 30, 15):
+            tot = Counter(); lag = []
+            for seed in range(20 if share < 1 else 1):
+                rnd = random.Random(seed); done, sent, t, k, wait = set(), [], q[0][0], 0, []
+                end = q[-1][0] + 8 * 3600000
+                while t < end:
+                    while k < len(q) and q[k][0] <= t:
+                        wait.append(q[k]); k += 1
+                    wait = [x for x in wait if (t - x[0]) / 60000 <= limit and t - made(x[1]) < 8 * 3600000]
+                    if not wait and k >= len(q):
+                        break
+                    sent = [x for x in sent if x > t - 86400000]
+                    if wait and len(sent) < 10:
+                        x = max(wait, key=lambda x: (GROW is ok or any(grew(o, snaps[x[1]][0]) for o in snaps[x[1]] if o[0] <= t), x[0]))
+                        wait.remove(x); t += 420000
+                        if rnd.random() < share:
+                            if sum(a < t and w != own for a, w, _ in by_post.get(x[1], [])) >= 3:
+                                tot["full"] += 1
+                            else:
+                                sent.append(t); tot["n"] += 1; h_ = x[1] in helped; tot["h"] += h_; tot["late half"] += x[0] > mid; tot["late h"] += h_ and x[0] > mid
+                                lag.append((t - x[0]) / 60000)
+                    else:
+                        t += 60000
+            draws = 20 if share < 1 else 1; lag.sort()
+            print(f"   share {share}, {rname}, wait up to {'8h' if limit > 1e8 else f'{limit:.0f} min'}: {tot['n'] / draws / days:.1f} notes/day, on Helpful-noted posts {tot['h'] / max(1, tot['n']):.1%} "
+                  f"(later half {tot['late h'] / max(1, tot['late half']):.1%}) = {tot['h'] / draws / days:.2f}/day, refused as full {tot['full'] / draws / days:.1f}/day, delay median {lag[len(lag) // 2] if lag else 0:.0f}, p90 {lag[int(.9 * len(lag))] if lag else 0:.0f} min")
