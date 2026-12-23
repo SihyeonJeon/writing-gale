@@ -13,12 +13,15 @@ from typing import Dict, List, Optional
 
 from agent import loop
 
+# The question is whether what a reader takes away is false. Of 267 rated notes by API writers, the post's main point
+# still stood after the note in 19% of the Helpful ones and 48% of the Not Helpful ones (tools/check_review.py, relate).
+# These inputs used to ask for context the post leaves out as well; without that, notes that leave the main point
+# standing went from 29 of 73 to 17 of 69 on the same 174 posts, and notes that overturn it from 38 to 44.
 RESEARCH_SYSTEM = (
-    "You research a post on X for a Community Note: a short correction, or context the post leaves out, backed by "
-    "sources. Use the tools to find out whether what the post says or implies is false, outdated, out of context or "
-    "missing something a reader needs, and what primary and reputable sources state about it. Read a page before "
-    "relying on it; do not rely on memory for facts, dates or URLs. When you have enough, or the tools find nothing, "
-    "answer with your findings: each fact with the exact URL of the page that states it."
+    "You research a post on X for a Community Note: a short correction backed by sources. Use the tools to find out "
+    "whether what a reader takes away from the post is false, and what primary and reputable sources state about it. "
+    "Read a page before relying on it; do not rely on memory for facts, dates or URLs. When you have enough, or the "
+    "tools find nothing, answer with your findings: each fact with the exact URL of the page that states it."
 )
 ANSWER_SYSTEM = "Answer with JSON only, matching the requested schema. Use only facts and URLs from the findings and the post."
 

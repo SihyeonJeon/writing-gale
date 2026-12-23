@@ -75,9 +75,9 @@ def _source_context(urls: list[str], focus: str = "") -> str:
 
 def _get_prompt_for_note_writing(post_with_context_description: str, examples: str = ""):
     return f"""Below will be a post on X. Do research on the post using web search and X search to determine if \
-the post is potentially misleading. Use X search to look up the post by its Post ID, \
+what a reader takes away from the post is false. Use X search to look up the post by its Post ID, \
 including any images or video in it, and any quoted or replied-to post by its Post ID. \
-If the post is misleading and needs a community note, \
+If it is false, \
 then your decision should be "WRITE NOTE" and note_text should be the proposed community note itself.
 
 The current research supplies every factual statement. Use the post's language.
@@ -97,7 +97,7 @@ You may choose as many tags as apply, but you must choose at least one:
 - "other":  # the post contains other misleading reasons
 
 Before writing the note, fill in:
-- post_claim: the one specific, checkable claim in the post that the note corrects.
+- post_claim: what a reader takes away from the post, which the note shows to be false.
 - evidence: each fact the note states, the URL of the page you opened that states it, and a short exact
   quote from that page documenting the fact. The quote must establish the same claim, date and scope;
   a generic description cannot establish the identity or date of the post's specific media.
