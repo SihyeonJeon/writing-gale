@@ -331,17 +331,18 @@ class TestNoteTarget(unittest.TestCase):
 
 
 class PostsRatersLookAt(unittest.TestCase):
-    def test_growing_or_widely_seen_requested_posts_are_researched(self):
-        worked = self._run_with({})
-        self.assertEqual(sorted(worked), ["3", "4", "5", "6"])
-        self.assertEqual(worked[-1], "3")  # its requests are not growing
+    def test_picks_come_first_and_fresh_requested_posts_fill_free_places(self):
+        # 1 has no request; 2 has one request, no growth and few views; 3 is widely seen; 4, 5 and 6 are asked about more.
+        ago = {"1": 5, "2": 5, "3": 1, "4": 10, "5": 20, "6": 90}
+        self.assertEqual(self._run_with(ago, submitted=0), ["4", "5", "6", "3", "2"])
 
-    def test_newest_pick_goes_first_and_old_picks_are_dropped(self):
-        now = datetime.now(timezone.utc)
-        ago = {pid: now - timedelta(minutes=m) for pid, m in {"3": 1, "4": 10, "5": 121, "6": 90}.items()}
-        self.assertEqual(self._run_with(ago), ["4", "6", "3"])
+    def test_the_last_places_are_kept_for_picks(self):
+        self.assertEqual(self._run_with({"2": 5, "3": 1, "4": 10, "5": 20, "6": 90}, submitted=7), ["4", "5", "6", "3"])
 
-    def _run_with(self, qualified):
+    def test_posts_first_seen_long_ago_are_dropped(self):
+        self.assertEqual(self._run_with({"2": 31, "3": 121, "4": 119, "5": 121, "6": 121}, submitted=0), ["4"])
+
+    def _run_with(self, minutes, submitted):
         from datetime import datetime, timedelta, timezone
         from unittest.mock import patch
         import main
@@ -355,20 +356,20 @@ class PostsRatersLookAt(unittest.TestCase):
             post.post.public_metrics = {"impression_count": views, "quote_count": 0}
             post.note_request_suggestions = ["this number is wrong"] * requests
             posts[pid] = post
-        first = {pid: (now - timedelta(hours=1), 1.0) for pid in ("2", "3", "4", "6")}  # 4 and 6 went from one request to two
+        # one request at first sight, so 4 and 6 went from one request to two
+        first = {pid: (now - timedelta(minutes=m), {"1": 0.0, "5": 4.0}.get(pid, 1.0)) for pid, m in minutes.items()}
         with patch("main.outcomes.refresh", return_value=[]), \
              patch("main.ledger.all_records", return_value=[]), \
              patch("main.ledger.handled_post_ids", return_value=set()), \
              patch("main.ledger.first_seen", return_value={}), \
-             patch("main.ledger.qualified_at", return_value=dict(qualified)), \
              patch("main.ledger.first_seen_requests", return_value=first), \
              patch("main.ledger.latest_feed_observations", return_value={}), \
              patch("main.ledger.seen_post_ids", return_value=set()), \
-             patch("main.ledger.submitted_last_24h", return_value=0), \
+             patch("main.ledger.submitted_last_24h", return_value=submitted), \
              patch("main.ledger.record"), \
              patch("main.get_posts_eligible_for_notes", return_value=list(posts.values())), \
              patch("main._worker", side_effect=lambda post, *a, **k: worked.append(post.post.post_id)):
-            main.main(num_posts=10, concurrency=1, test_mode=False)
+            main.main(num_posts=10, concurrency=1, test_mode=False, daily_cap=10)
         return worked
 
 

@@ -277,22 +277,22 @@ def main(
                 return False, False
             grew = bool(first) and (now - first[0]).total_seconds() <= 7200 and req_now - first[1] >= 1 - 1e-6
             return grew or req_now >= alone - 1e-6, 10 ** t[2]["views_24h"] >= views_min
-        young = len(ranked)
-        ranked = [t for t in ranked if any(reasons(t))]
-        # While the daily cap is used up, picked posts queue. API-written notes on such posts were rated Helpful 26% of
-        # the time within two hours of the post qualifying (129 notes) and 4% later (25), and a post takes only three of
-        # them. So growing requests go first, then the post that qualified last, and none waits over QUEUE_MAX_MIN.
-        # Replayed at 10 notes a day the limit cost nothing (check_timing run on data of Dec 10-19).
-        since = ledger.qualified_at()
-        for t in ranked:
-            pid = str(t[0].post.post_id)
-            if pid not in since:
-                since[pid] = now
-                ledger.record(pid, "qualified")
-        queue_max = float(os.getenv("QUEUE_MAX_MIN") or 120) * 60
-        waited = lambda t: (now - since[str(t[0].post.post_id)]).total_seconds()
-        ranked = sorted((t for t in ranked if waited(t) <= queue_max), key=lambda t: (not reasons(t)[0], waited(t)))
-        print(f"  {len(ranked)} of {young} posts under {max_age:g}h have growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views, and qualified under {queue_max / 60:.0f} min ago")
+        # Speed: on 2,211 first-50 notes of writers under the same daily limit, 7% were rated Helpful when written within
+        # an hour of the post entering the feed, 4% at two to four hours and 1% later (compare_writers run on data to
+        # Dec 21). So a post is dropped PICK_MAX_MIN after we first saw it, and the newest pick goes first.
+        # Free places: research often ends without a note, which left the cap unused. While more than FILL_KEEP places
+        # are free, posts first seen under FILL_MAX_MIN ago with one request are researched too. Replayed on Dec 10-19:
+        # 1.3 notes a day on Helpful-noted posts, weighted by speed, against 0.9 without (check_timing).
+        waited = lambda t: (now - seen_req[pid][0]).total_seconds() / 60 if (pid := str(t[0].post.post_id)) in seen_req else 0.0
+        pick_max, fill_max = float(os.getenv("PICK_MAX_MIN") or 120), float(os.getenv("FILL_MAX_MIN") or 30)
+        picks = sorted((t for t in ranked if any(reasons(t)) and waited(t) <= pick_max), key=lambda t: (not reasons(t)[0], waited(t)))
+        keep = int(os.getenv("FILL_KEEP") or 3)
+        free = daily_cap - ledger.submitted_last_24h(test_mode) if daily_cap else keep
+        fills = sorted((t for t in ranked if not any(reasons(t)) and t[2]["demand"] >= 1 - 1e-6 and waited(t) <= fill_max), key=waited)
+        fills = fills[: min(2, max(0, free - keep))]  # two at a time, so that a pass stays short
+        print(f"  {len(picks)} picks (growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views; seen under {pick_max:g} min ago) "
+              f"and {len(fills)} fresh posts with a request, of {len(ranked)} under {max_age:g}h")
+        ranked = picks + fills
     eligible_posts = [p for p, _, _ in ranked[:num_posts]]
     if skipped:
         print(f"  Skipping {len(skipped)} posts already handled (see data/ledger.jsonl)")
