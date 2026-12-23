@@ -34,6 +34,12 @@ def _quote_normalized(text: str) -> str:
     return re.sub(r"([({\[])\s+", r"\1", text)
 
 
+def _quote_words(text: str) -> str:
+    """The words alone. Of 100 quotes called absent in a week, 23 differed from the page only in punctuation or spacing
+    (check_gates); every word and number still has to match, in order."""
+    return " ".join(re.findall(r"\w+", _quote_normalized(text)))
+
+
 def evidence_quote_problems(evidence: list[dict], pages: Optional[Dict[str, Optional[str]]] = None) -> List[str]:
     """Compare evidence quotations against readable source text before model verification."""
     if not evidence:
@@ -47,7 +53,9 @@ def evidence_quote_problems(evidence: list[dict], pages: Optional[Dict[str, Opti
         text = pages.get(url) if pages is not None else (None if _host(url) in UNREADABLE_HOSTS else page_text(url))
         # A quote that joins passages with "..." is on the page when each passage is.
         parts = [q for q in (_quote_normalized(x) for x in re.split(r"\.{3,}|…", quote)) if len(q) >= 12]
-        if text and len(text) >= 500 and not all(q in _quote_normalized(text) for q in parts or [_quote_normalized(quote)]):
+        if text and len(text) >= 500 and not all(
+                q in _quote_normalized(text) or f" {_quote_words(q)} " in f" {_quote_words(text)} "
+                for q in parts or [_quote_normalized(quote)]):
             problems.append(f"evidence quote is absent from {url}; open the page and use its exact supporting words")
     return problems
 

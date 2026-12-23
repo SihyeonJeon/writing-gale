@@ -51,6 +51,19 @@ class EvidenceQuotes(unittest.TestCase):
         self.assertIn('The Toronto recording was filmed in 2010', excerpt)
         self.assertLessEqual(len(excerpt), 2400)
 
+    def test_punctuation_does_not_matter_but_words_and_numbers_do(self):
+        url = 'https://example.org/record'
+        source = 'The event , "Winter Fair" - was held in Toronto (Canada) in 2010. ' + 'Archived official record. ' * 30
+        check = lambda q: evidence_quote_problems([{'url': url, 'fact': 'f', 'quote': q}], {url: source})
+        self.assertEqual(check("The event, 'Winter Fair', was held in Toronto, Canada in 2010"), [])
+        self.assertIn('absent', check("The event, 'Winter Fair', was held in Toronto, Canada in 201")[0])
+        self.assertIn('absent', check("The event, 'Winter Fair', was not held in Toronto, Canada in 2010")[0])
+
+    def test_quote_inside_unspaced_text_matches(self):
+        url = 'https://example.org/ja'
+        source = '志村けんさんとの共演はありません。' + '公式の記録です。' * 100
+        self.assertEqual(evidence_quote_problems([{'url': url, 'fact': 'f', 'quote': 'けんさんとの共演はありません。公式の記録です。'}], {url: source}), [])
+
     def test_fabricated_quote_is_rejected_and_exact_quote_passes(self):
         url = 'https://example.org/record'
         source = 'The event was held in Toronto in 2010. ' + 'Archived official record. ' * 30
