@@ -239,3 +239,32 @@ for k, Z in sets.items():
     top_ = y[np.argsort(-o)[: 20 * len(order)]].mean()
     print(f"  {k}: AUC {roc_auc_score(y, o):.3f}, against the four signals {np.mean(diff):+.3f} (95% {np.percentile(diff, 2.5):+.3f} to {np.percentile(diff, 97.5):+.3f}); earlier days only {forward(Z):.3f}; best 20 a day {top_:.1%}")
 
+
+print("\n== keep free places for posts over the line? early posts always go; the rest only while more than K places are free")
+cut = np.sort(o4[5])[::-1][20 * len(order)]; score = dict(zip(P, o4[5])); strong = np.sort(o4[5])[::-1][8 * len(order)]
+E5 = [(ts(first[p]) + 300, p, "early") for p in P if score[p] > cut]
+RQ = [(t, p, "rule") for p in P if score[p] <= cut and (t := rule_now(p))]; taken = {p for _, p, _ in RQ}
+FL = [(ts(first[p]) + 60, p, "fill") for p in P if float(first[p].get("demand") or 0) >= 1 - 1e-6]
+def slots(k_rule, k_fill, k_mid, chance_of_note, seed):
+    g = np.random.default_rng(seed); luck = {p: g.random() < chance_of_note for p in P}; used, got, tried_ = [], [], set()
+    for t, p, kind in sorted(E5 + RQ + FL):
+        used = [u for u in used if t - u < 86400]; free = 10 - len(used)
+        need = {"rule": k_rule, "fill": k_fill, "early": 0 if score[p] > strong else k_mid}[kind]
+        if p in tried_ or free <= need: continue
+        tried_.add(p)
+        if luck[p]: used.append(t); got.append((p, kind, (t - ts(first[p])) / 60 + 4))
+    return got
+def tell(name, args, base=None):
+    runs = [slots(*args, s) for s in range(60)]; per = np.zeros(len(order)); idx = {d: i for i, d in enumerate(order)}
+    for r in runs:
+        for p, _, m_ in r: per[idx[first[p]["ts"][:10]]] += (p in helpful) * speed(m_) / .078 / len(runs)
+    n = len(order); k = np.mean([len(r) for r in runs]) / n; h = np.mean([sum(p in helpful for p, *_ in r) for r in runs]) / n
+    mix = Counter(kind for r in runs for _, kind, _ in r); tot = sum(mix.values()) or 1; diff = ""
+    if base is not None:
+        b = [np.mean((per - base)[rng.integers(0, n, n)]) for _ in range(2000)]; diff = f"; against today's rule {np.mean(per - base):+.2f} (95% {np.percentile(b, 2.5):+.2f} to {np.percentile(b, 97.5):+.2f})"
+    print(f"  {name}: {k:.1f} notes a day ({k * 7:.0f} a week), on Helpful-noted posts {h:.2f} a day, weighted by speed {per.mean():.2f}{diff}; mix {({a: round(c / tot, 2) for a, c in mix.items()})}")
+    return per
+for c_ in (.5, .25):
+    print(f" one pick in {1 / c_:.0f} becomes a note"); base = tell("today: rule 0, fills 3", (0, 3, 0, c_))
+    for nm, a in (("no fills", (0, 10, 0)), ("fills 5", (0, 5, 0)), ("rule 2, fills 5", (2, 5, 0)), ("rule 3, fills 5", (3, 5, 0)), ("rule 5, fills 7", (5, 7, 0)), ("early only", (10, 10, 0)),
+                  ("rule 3, fills 5, weaker early 2", (3, 5, 2)), ("weaker early 2 only", (0, 3, 2)), ("fills 0", (0, 0, 0))): tell(nm, (*a, c_), base)

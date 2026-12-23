@@ -82,3 +82,11 @@ for k in ("early", "requests", "reach", "fill"):
     print(f"  {k}: researched {len(v)}, submitted {len(w)}; min from first sight to pick {med([picked[p]['waited_min'] for p in v]):.1f}, to research done {med([(ts(picked[p]) - ts(first[p])) / 60 for p in v]):.1f}, to submitted {[round((ts(sent[p]) - ts(first[p])) / 60, 1) for p in w]}; other outcomes {dict(Counter(tried[p][-1] for p in v if p not in sent))}")
 now = datetime.now(timezone.utc).timestamp(); T = sorted({round(ts(r)) for v in snaps.values() for r in v if now - ts(r) < 43200})
 print("  submitted in the last 24 hours:", sum(now - ts(r) < 86400 for r in sent.values()), "; seconds between feed reads that found something, median:", med([b - a for a, b in zip(T, T[1:]) if b - a > 20]))
+since = datetime(2026, 12, 23, 16, 5, tzinfo=timezone.utc).timestamp()  # research beside the feed reads starts here
+print("\n== every pick since the feed is read during research: reason, early chance, minutes from first sight to pick and to research done, research minutes, outcome, seconds at each stage")
+for p, r in sorted(picked.items(), key=lambda x: ts(x[1])):
+    if ts(r) < since or p not in first: continue
+    done_ = (ts(r) - ts(first[p])) / 60; stages = {}
+    for x in r.get("validation_trace") or []:
+        if x.get("at_s") is not None: stages[x["stage"]] = round(x["at_s"])
+    print(f"  {r['ts'][11:16]} {r['pick']} {r.get('early_chance')} pick {r['waited_min']:.1f} done {done_:.1f} research {done_ - r['waited_min']:.1f} {'submitted' if p in sent else tried[p][-1] if tried[p] else '-'} {stages}")
