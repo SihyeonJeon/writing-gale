@@ -421,6 +421,12 @@ class FastPasses(unittest.TestCase):
             self.assertEqual(ledger.seen_post_ids(), {"1", "3"})
             ledger.ledger_path().write_text("")
             self.assertEqual(ledger.all_records(), [])
+            from datetime import datetime, timedelta, timezone
+            for hours, decision in ((30, "feed_observed"), (30, "seen"), (2, "feed_observed")):
+                ts = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+                with ledger.ledger_path().open("a") as f:
+                    f.write(json.dumps({"ts": ts, "post_id": "9", "decision": decision}) + "\n")
+            self.assertEqual([r["decision"] for r in ledger.all_records()], ["seen", "feed_observed"])
 
     def test_a_pass_does_not_wait_for_research_and_does_not_start_a_post_twice(self):
         import tempfile, threading

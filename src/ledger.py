@@ -23,7 +23,9 @@ FINAL_DECISIONS = {"prefilter_skip", "evaluator_skip", "critic_skip", "submitted
 
 
 # The ledger grows by about 100 MB a week and a pass asks it a dozen questions. Records are kept in memory and only lines
-# added since the last question are read. Research traces, which no question here needs, are left on disk.
+# added since the last question are read. What no question here needs stays on disk only: research traces, and repeat
+# feed observations older than KEEP_OBSERVED_H (1.7 million of them by Dec 23, 1.8 of the ledger's 1.83 GB).
+KEEP_OBSERVED_H = 26
 _read_lock = threading.Lock()
 _cache: Dict[str, Any] = {"path": None, "inode": None, "offset": 0, "records": [], "times": []}
 
@@ -56,11 +58,15 @@ def _load() -> tuple:
         if stat.st_size > _cache["offset"]:
             with path.open("rb") as f:
                 f.seek(_cache["offset"])
+                old = (datetime.now(timezone.utc) - timedelta(hours=KEEP_OBSERVED_H)).isoformat().encode()
                 for line in f:
                     if not line.endswith(b"\n"):  # still being written, or a file without a last line break
                         tail = line
                         break
                     _cache["offset"] += len(line)
+                    # Told apart without parsing: record() writes the time first and the decision third.
+                    if line.startswith(b'{"ts": "') and b'"decision": "feed_observed"' in line[:120] and line[8:8 + len(old)] < old:
+                        continue
                     if got := _parse(line):
                         _cache["records"].append(got[0])
                         _cache["times"].append(got[1])
@@ -196,5 +202,5 @@ def seen_post_ids() -> Set[str]:
 
 
 def all_records() -> List[Dict[str, Any]]:
-    """Every record, without the research traces (read the file itself for those)."""
+    """Every record but old repeat feed observations, without the research traces (read the file itself for those)."""
     return _load()[0]

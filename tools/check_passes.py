@@ -16,4 +16,6 @@ for again in ("first call", "second call"):
         t = time.time(); getattr(ledger, name)(); out.append(f"{name} {time.time() - t:.1f}s")
     t = time.time(); ledger.submitted_last_24h(False); out.append(f"submitted_last_24h {time.time() - t:.1f}s")
     print(f"  {again}: {time.time() - t0:.1f}s in all; " + ", ".join(out))
+import resource
+print(f"peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB")
 print("minutes between the last 40 passes:", [round((b - a) / 60, 1) for a, b in zip(runs[-41:], runs[-40:])])
