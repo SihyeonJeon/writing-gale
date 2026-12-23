@@ -1,0 +1,28 @@
+# Aggregate analysis only: when posts enter the feeds, when notes are written, and where our own time goes.
+name: Check timing
+
+on:
+  workflow_dispatch:
+    inputs:
+      own:
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Restore writer state (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: writer-data-none
+          restore-keys: writer-data-
+      - run: python3 -u tools/check_timing.py data/ledger.jsonl "$OWN"
+        env:
+          OWN: ${{ inputs.own }}
