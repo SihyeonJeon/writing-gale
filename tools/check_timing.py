@@ -298,3 +298,28 @@ for share in (1.0, 0.4):
             draws = 20 if share < 1 else 1; lag.sort()
             print(f"   share {share}, {rname}, wait up to {'8h' if limit > 1e8 else f'{limit:.0f} min'}: {tot['n'] / draws / days:.1f} notes/day, on Helpful-noted posts {tot['h'] / max(1, tot['n']):.1%} "
                   f"(later half {tot['late h'] / max(1, tot['late half']):.1%}) = {tot['h'] / draws / days:.2f}/day, refused as full {tot['full'] / draws / days:.1f}/day, delay median {lag[len(lag) // 2] if lag else 0:.0f}, p90 {lag[int(.9 * len(lag))] if lag else 0:.0f} min")
+
+print("\n== replay: clock from first sight, and filling free places with fresh posts that have a request")
+CLOCK = [(5, .073), (15, .082), (30, .060), (60, .065), (120, .052), (240, .036), (1e12, .009)]  # other writers' Helpful rate by minutes from entry, first 50 notes
+speed = lambda m: next(r for lim, r in CLOCK if m < lim) / .07
+q1 = sorted((t, p, 1) for p in pool_ if (t := when(p, CUR)))
+q2 = sorted((t, p, 0) for p in pool_ if (t := when(p, lambda x, a: x[1] >= 1 - 1e-6 and x[0] - a[0] <= 3600000)))
+for share in (0.25, 0.5):
+    for main_limit in (120, 240):
+        for label, fill, reserve in (("no fill", 0, 0), ("fill 30 min, keep 5", 30, 5), ("fill 30 min, keep 3", 30, 3), ("fill 30 min, keep 1", 30, 1)):
+            events = sorted(q1 + (q2 if fill else [])); tot = Counter(); val = 0.0
+            for seed in range(20):
+                rnd = random.Random(seed); used, sent, wait, k, t = set(), [], [], 0, events[0][0]
+                while t < events[-1][0] + 4 * 3600000:
+                    while k < len(events) and events[k][0] <= t:
+                        wait.append(events[k]); k += 1
+                    wait = [x for x in wait if x[1] not in used and (t - first[x[1]]) / 60000 <= (main_limit if x[2] else fill) and t - made(x[1]) < 8 * 3600000]
+                    sent = [x for x in sent if x > t - 86400000]; free = 10 - len(sent)
+                    can = [x for x in wait if free > (0 if x[2] else reserve)]
+                    if not can:
+                        t += 60000; continue
+                    x = max(can, key=lambda x: (x[2], x[0])); used.add(x[1]); t += 420000
+                    if rnd.random() < share and sum(a < t and w != own for a, w, _ in by_post.get(x[1], [])) < 3:
+                        h_ = x[1] in helped; sent.append(t); tot["n"] += 1; tot["h"] += h_; tot["main"] += x[2]; tot["lh"] += h_ and x[0] > mid; tot["ln"] += x[0] > mid; val += h_ * speed((t - first[x[1]]) / 60000)
+            print(f"   share {share}, picks up to {main_limit} min after first sight, {label}: {tot['n'] / 20 / days:.1f} notes/day ({tot['main'] / max(1, tot['n']):.0%} picks), Helpful-noted {tot['h'] / max(1, tot['n']):.1%} "
+                  f"(later half {tot['lh'] / max(1, tot['ln']):.1%}), {tot['h'] / 20 / days:.2f}/day, weighted by speed {val / 20 / days:.2f}/day")
