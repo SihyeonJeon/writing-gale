@@ -342,7 +342,27 @@ class PostsRatersLookAt(unittest.TestCase):
     def test_posts_first_seen_long_ago_are_dropped(self):
         self.assertEqual(self._run_with({"2": 31, "3": 121, "4": 119, "5": 121, "6": 121}, submitted=0), ["4"])
 
-    def _run_with(self, minutes, submitted):
+    def test_a_post_speeding_up_in_its_first_minutes_is_picked_without_waiting_for_requests(self):
+        # Post 1 has no request. At first sight, two hours old, it had 2,000 views and 2 replies; now it has 5,000,000 and 0 more or 300.
+        old = {"impression_count": 2_000, "reply_count": 2}
+        self.assertIn("1", self._run_with({"1": 5}, 7, {"1": old}))
+        self.assertNotIn("1", self._run_with({"1": 2}, 7, {"1": old}))   # too soon to measure
+        self.assertNotIn("1", self._run_with({"1": 60}, 7, {"1": old}))  # no longer its first minutes
+        flat = {"impression_count": 4_999_990, "reply_count": 300}
+        self.assertNotIn("1", self._run_with({"1": 5}, 7, {"1": flat}))
+
+    def test_early_chance_matches_the_fit(self):
+        from datetime import datetime, timedelta, timezone
+        from selection import early_chance
+        now = datetime.now(timezone.utc)
+        first = {"ts": (now - timedelta(minutes=6)).isoformat(), "age_h": 2.0, "post_public_metrics": {"impression_count": 20_000, "reply_count": 10}}
+        slow = early_chance({"impression_count": 20_500, "reply_count": 10}, 0, first, now)
+        fast = early_chance({"impression_count": 26_000, "reply_count": 20}, 1, first, now)
+        self.assertLess(slow, 0.05)
+        self.assertGreater(fast, 0.2)
+        self.assertIsNone(early_chance({}, 1, first, now))
+
+    def _run_with(self, minutes, submitted, counters=None):
         from datetime import datetime, timedelta, timezone
         from unittest.mock import patch
         import main
@@ -353,15 +373,17 @@ class PostsRatersLookAt(unittest.TestCase):
                                        "6": (2, 5_000_000)}.items():
             post = _post(f"Official figures announced {pid}", pid=pid)
             post.post.created_at = now - timedelta(hours=2)
-            post.post.public_metrics = {"impression_count": views, "quote_count": 0}
+            post.post.public_metrics = {"impression_count": views, "quote_count": 0, "reply_count": 300}
             post.note_request_suggestions = ["this number is wrong"] * requests
             posts[pid] = post
         # one request at first sight, so 4 and 6 went from one request to two
         first = {pid: (now - timedelta(minutes=m), {"1": 0.0, "5": 4.0}.get(pid, 1.0)) for pid, m in minutes.items()}
+        records = {pid: {"ts": first[pid][0].isoformat(), "age_h": 2.0, "post_public_metrics": c} for pid, c in (counters or {}).items()}
         with patch("main.outcomes.refresh", return_value=[]), \
              patch("main.ledger.all_records", return_value=[]), \
              patch("main.ledger.handled_post_ids", return_value=set()), \
              patch("main.ledger.first_seen", return_value={}), \
+             patch("main.ledger.first_seen_records", return_value=records), \
              patch("main.ledger.first_seen_requests", return_value=first), \
              patch("main.ledger.latest_feed_observations", return_value={}), \
              patch("main.ledger.seen_post_ids", return_value=set()), \

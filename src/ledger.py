@@ -136,6 +136,15 @@ def first_seen_requests() -> Dict[str, tuple]:
     return out
 
 
+def first_seen_records() -> Dict[str, Dict[str, Any]]:
+    """Each post's first `seen` record, with its counters at that moment."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for rec in all_records():
+        if rec.get("decision") == "seen":
+            out.setdefault(str(rec.get("post_id")), rec)
+    return out
+
+
 def latest_feed_observations(now: datetime | None = None) -> Dict[str, Dict[str, Any]]:
     """Latest usable prior metric snapshot for each candidate, at least a minute apart."""
     now = now or datetime.now(timezone.utc)

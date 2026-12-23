@@ -180,6 +180,32 @@ def recent_growth(metrics: dict, previous: dict | None, now: datetime) -> Dict[s
     return growth
 
 
+# What a post's first minutes in our feed say about it: requests now, views per hour since first sight, how that compares
+# with the post's own pace before it (log10 ratio), and replies per hour since first sight. Logistic fit on 1,057 feed
+# posts of Dec 9-18 seen 5, 10 and 30 minutes after first sight, 118 of them with a Helpful note. AUC at 5 minutes 0.77 on
+# days held out and 0.75 when trained on earlier days only; from first sight alone 0.64, and requests alone 0.60
+# (tools/check_first_minutes.py).
+EARLY = ((0.543, 0.7237, 0.4176), (4.5405, 0.6605, 0.2031), (0.1846, 0.3288, 0.5915), (1.2554, 0.8056, 0.575))  # mean, scale, weight
+EARLY_INTERCEPT = -2.5199
+
+
+def early_chance(metrics: dict, requests: float, first: dict, now: datetime) -> float | None:
+    """Chance that the post will carry a Helpful note, from what changed since our first `seen` record of it."""
+    try:
+        hours = (now - datetime.fromisoformat(first["ts"])).total_seconds() / 3600
+        old, age0 = first.get("post_public_metrics") or {}, max(float(first.get("age_h") or 0.5), 0.25)
+        views0, views, replies0, replies = old["impression_count"], metrics["impression_count"], old["reply_count"], metrics["reply_count"]
+    except (KeyError, ValueError, TypeError):
+        return None
+    if hours <= 0:
+        return None
+    lg = lambda v: math.log10(1 + max(0.0, v))
+    pace = lg((views - views0) / hours)
+    x = (math.log2(1 + max(0.0, requests)), pace, pace - lg(views0 / age0), lg((replies - replies0) / hours))
+    z = EARLY_INTERCEPT + sum(w * (v - mean) / scale for v, (mean, scale, w) in zip(x, EARLY))
+    return 1 / (1 + math.exp(-z))
+
+
 def rank_posts(
     posts: List[PostWithContext], skip_sensitive: bool = True, first_seen: Dict[str, datetime] | None = None,
     observations: dict[str, dict] | None = None,

@@ -16,7 +16,7 @@ import dispatch
 import dotenv
 import ledger
 import outcomes
-from selection import rank_posts
+from selection import early_chance, rank_posts
 from note_writer.llm_util import USAGE
 from note_writer.write_note import research_post_and_write_note
 from selection import prefilter_reason
@@ -70,7 +70,7 @@ def _worker(
     if note_result.validation_trace:
         ledger.record(
             post_with_context.post.post_id, "research_completed", test_mode=test_mode,
-            validation_trace=note_result.validation_trace,
+            validation_trace=note_result.validation_trace, **_PICKED.get(str(post_with_context.post.post_id), {}),
         )
 
     log_strings: List[str] = ["-" * 20, f"Post: {post_with_context.post.post_id}", "-" * 20]
@@ -141,6 +141,7 @@ def _worker(
     print("".join(log_strings) + "\n")
 
 
+_PICKED: dict = {}  # why each post of this run was picked, kept with its research record
 _OBSERVED: dict = {}
 OBSERVE_EVERY_S = 240
 
@@ -283,13 +284,31 @@ def main(
         # Free places: research often ends without a note, which left the cap unused. While more than FILL_KEEP places
         # are free, posts first seen under FILL_MAX_MIN ago with one request are researched too. Replayed on Dec 10-19:
         # 1.3 notes a day on Helpful-noted posts, weighted by speed, against 0.9 without (check_timing).
+        # First minutes: views speeding up and replies coming in, measured from EARLY_FROM_MIN minutes after first sight
+        # (selection.early_chance), tell more than requests do and come sooner. Replayed on Dec 9-18 with ten notes in any 24
+        # hours: 2.2 notes a day on Helpful-noted posts at a median of 9 minutes after first sight with this signal first and
+        # the rule above second, against 1.5 at 32 minutes with the rule alone, both weighted by speed (check_first_minutes).
+        early_min, early_from, early_to = (float(os.getenv(k) or v) for k, v in (("EARLY_MIN", 0.14), ("EARLY_FROM_MIN", 4), ("EARLY_TO_MIN", 45)))
+        first_rec = ledger.first_seen_records()
+        chance = {}
+        for t in ranked:
+            pid = str(t[0].post.post_id)
+            if pid in seen_req and pid in first_rec and early_from <= (now - seen_req[pid][0]).total_seconds() / 60 <= early_to:
+                chance[pid] = early_chance(t[0].post.public_metrics or {}, 2 ** t[2]["demand"] - 1, first_rec[pid], now) or 0.0
+        early = lambda t: chance.get(str(t[0].post.post_id), 0.0) >= early_min
         waited = lambda t: (now - seen_req[pid][0]).total_seconds() / 60 if (pid := str(t[0].post.post_id)) in seen_req else 0.0
         pick_max, fill_max = float(os.getenv("PICK_MAX_MIN") or 120), float(os.getenv("FILL_MAX_MIN") or 30)
-        picks = sorted((t for t in ranked if any(reasons(t)) and waited(t) <= pick_max), key=lambda t: (not reasons(t)[0], waited(t)))
+        picks = sorted((t for t in ranked if early(t) or (any(reasons(t)) and waited(t) <= pick_max)),
+                       key=lambda t: (not (early(t) or reasons(t)[0]), waited(t)))
         keep = int(os.getenv("FILL_KEEP") or 3)
         free = daily_cap - ledger.submitted_last_24h(test_mode) if daily_cap else keep
-        fills = sorted((t for t in ranked if not any(reasons(t)) and t[2]["demand"] >= 1 - 1e-6 and waited(t) <= fill_max), key=waited)
+        fills = sorted((t for t in ranked if not early(t) and not any(reasons(t)) and t[2]["demand"] >= 1 - 1e-6 and waited(t) <= fill_max), key=waited)
         fills = fills[: min(2, max(0, free - keep))]  # two at a time, so that a pass stays short
+        for t in picks + fills:
+            pid = str(t[0].post.post_id)
+            _PICKED[pid] = {"pick": "early" if early(t) else "requests" if reasons(t)[0] else "reach" if reasons(t)[1] else "fill",
+                            "early_chance": round(chance[pid], 3) if pid in chance else None, "waited_min": round(waited(t), 1)}
+        print(f"  {sum(map(early, picks))} posts speeding up in their first minutes (chance {early_min:g}+, best of {len(chance)}: {max(chance.values(), default=0):.2f})")
         print(f"  {len(picks)} picks (growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views; seen under {pick_max:g} min ago) "
               f"and {len(fills)} fresh posts with a request, of {len(ranked)} under {max_age:g}h")
         ranked = picks + fills
