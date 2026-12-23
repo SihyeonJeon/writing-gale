@@ -54,6 +54,24 @@ for s in (H, NH):
     sample += mine + rest[: max(0, per_status - len(mine))]
     print(f"{s}: {len(ids)} notes by {len(writers)} writers, {len(mine)} of them ours")
 
+if len(sys.argv) > 4 and sys.argv[4] == "evaluator":
+    # X's own evaluator, the score the writer sees before submitting. No model call and no post lookup.
+    from cnapi.evaluate_note import claim_opinion_score
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        got = list(ex.map(lambda n: claim_opinion_score(html.unescape(notes[n]["summary"]), notes[n]["tweetId"]), sample))
+    res = [(status[n] == H, x, notes[n]["noteAuthorParticipantId"]) for n, x in zip(sample, got) if x is not None]
+    h, nh = sorted(x for a, x, _ in res if a), sorted(x for a, x, _ in res if not a)
+    print(f"scored {len(res)} of {len(sample)}: Helpful {len(h)}, Not Helpful {len(nh)}")
+    if not h or not nh: raise SystemExit("no scores to compare")
+    auc = lambda a, b: sum((x > y) + (x == y) / 2 for x in a for y in b) / (len(a) * len(b))
+    boot = sorted(auc(random.choices(h, k=len(h)), random.choices(nh, k=len(nh))) for _ in range(300))
+    print(f"chance a Helpful note outscores a Not Helpful one: {auc(h, nh):.3f} (95% {boot[7]:.3f}-{boot[292]:.3f})")
+    pairs = [(x > y) + (x == y) / 2 for a, x, w in res if a for b, y, v in res if not b and v == w]
+    print(f"same, within one writer: {sum(pairs) / max(1, len(pairs)):.3f} ({len(pairs)} pairs)")
+    for q in (.1, .25, .5, .75, .9): print(f"  {int(q * 100)}th percentile: Helpful {h[int(q * len(h))]:.2f} | Not Helpful {nh[int(q * len(nh))]:.2f}")
+    for t in (-2.5, -2, -1.5, -1, -.5, 0, .5): print(f"  dropping below {t}: loses {100 * sum(x < t for x in h) / len(h):.0f}% of Helpful, {100 * sum(x < t for x in nh) / len(nh):.0f}% of Not Helpful")
+    raise SystemExit(0)
+
 posts = {}
 want = sorted({notes[n]["tweetId"] for n in sample})
 for k in range(0, len(want), 100):

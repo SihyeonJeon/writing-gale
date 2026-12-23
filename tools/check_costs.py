@@ -2,7 +2,7 @@
 
     uv run tools/check_costs.py data/ledger.jsonl data/outcomes.json [days]
 """
-import json, sys
+import json, re, sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from statistics import mean, median
@@ -33,6 +33,7 @@ for k in sorted(day)[-14:]:
     print(f"{k} {c['usd']:.3f} {c['usd']/n:.4f} {c['calls']/n:.1f} {c['researched']} {c['submitted']}")
 
 calls, hosts, tools, errs, dup = defaultdict(list), Counter(), Counter(), Counter(), 0
+why = Counter()
 for p, _, trace in runs:
     n = 0
     for t in trace:
@@ -41,6 +42,8 @@ for p, _, trace in runs:
         seen = set()
         for u in t["response"].get("_tool_trace") or []:
             tools[u["tool"]] += 1; errs[u["tool"]] += bool(u["error"])
+            if u["error"]:  # the kind of error only: the full text can hold the query
+                e = str(u["error"]); why[(u["tool"], e.split(":")[0][:40], " ".join(re.findall(r"exit status \d+|HTTP \d{3}|\b[45]\d\d\b", e)[:2]))] += 1
             key = (u["tool"], json.dumps(u["args"], sort_keys=True)); dup += key in seen; seen.add(key)
     calls[ends.get(p, "?")].append(n)
 total = sum(sum(v) for v in calls.values()) or 1
@@ -49,6 +52,7 @@ for k, v in sorted(calls.items(), key=lambda x: -sum(x[1])):
     print(f"  {k}: {len(v)} researched, {mean(v):.1f} calls each, {100*sum(v)/total:.0f}% of calls")
 print("again on the same post:", len(runs) - len({p for p, *_ in runs}))
 print("hosts:", hosts.most_common()); print("tools:", {k: f"{n} ({errs[k]} errors)" for k, n in tools.most_common()}, "repeated calls:", dup)
+print("tool errors:", why.most_common(15))
 
 groups = defaultdict(list)
 for n in json.load(open(sys.argv[2])):
