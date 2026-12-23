@@ -194,4 +194,8 @@ for nm, mk in (("first half", ~late), ("second half", late)):
     pick = mk & (o4[5] > cut); lr_ = np.array([rule_now(p) is not None for p in P]) & mk
     print(f"  {nm}: over the line {pick.sum()}, Helpful-noted {y[pick].mean():.1%}; live rule {lr_.sum()}, {y[lr_].mean():.1%}; both {(pick & lr_).sum()}")
 print("  mean", final[0].mean_.round(4).tolist(), "scale", final[0].scale_.round(4).tolist(), "coef", final[1].coef_[0].round(4).tolist(), "intercept", round(float(final[1].intercept_[0]), 4))
-
+asked = np.array([2 ** x[0] - 1 >= 1 - 1e-6 for x in XT[5]])
+for per in (20, 25):
+    cut = np.sort(o4[5])[::-1][per * len(order)]; over = o4[5] > cut
+    print(f"  line for {per} a day: with a request at 5 min {(over & asked).sum()} posts, Helpful-noted {y[over & asked].mean():.1%}; without {(over & ~asked).sum()}, {y[over & ~asked].mean():.1%}")
+    play([(ts(first[p]) + 300, p) for p, v in zip(P, over & asked) if v] + [(t, p) for p, v in zip(P, over & asked) if not v and (t := rule_now(p))], f"line for {per} a day, only with a request, then the live rule")
