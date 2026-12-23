@@ -72,6 +72,67 @@ for k in range(0, len(want), 100):
 print(f"posts still public: {len(posts)} of {len(want)}", flush=True)
 
 
+FIT = {"type": "object", "additionalProperties": False, "properties": {
+    "post_main_point": {"type": "string"},
+    "post_kind": {"type": "string", "enum": ["factual_claim", "opinion_or_argument", "joke_or_satire", "personal_story", "question_or_other"]},
+    "note_effect": {"type": "string", "enum": ["main_point_false", "side_detail_false", "adds_background", "agrees_with_post"]},
+    "main_point_survives": {"type": "boolean"},
+    "media_origin": {"type": "boolean"}}}
+FIT["required"] = list(FIT["properties"])
+FIT_PROMPT = """Read the post and the note written about it. Describe how they relate; do not judge whether the note is good.
+- post_main_point: what a reader takes away from the post, in one sentence.
+- post_kind: what the post mainly is.
+- note_effect: if the note is right, is the post's main point false, is only a side detail false, does the note only add background, or does it agree with the post?
+- main_point_survives: if everything in the note is true, can the post's main point still be true?
+- media_origin: is the note mainly about where the post's image or video comes from, or whether it is real?
+
+Post:
+{post}
+
+Note:
+{note}"""
+
+
+def relate(n):
+    """How the note relates to the post, one call without search. The status is not shown to the model."""
+    p, r = posts.get(notes[n]["tweetId"]), notes[n]
+    if not p:
+        return None
+    text = html.unescape(r["summary"])
+    try:
+        v = backend.search_json_response(FIT_PROMPT.format(post=write_note._get_post_with_context_description_for_prompt(p), note=text), FIT,
+                                         image_urls=write_note._image_urls(p), search=False)
+        age = (int(r["createdAtMillis"]) - ((int(r["tweetId"]) >> 22) + 1288834974657)) / 3.6e6
+        return {"H": status[n] == H, "own": r["noteAuthorParticipantId"] == own, "kind": v["post_kind"], "effect": v["note_effect"],
+                "survives": v["main_point_survives"], "media": v["media_origin"], "sites": len(source_sites(text, r["tweetId"])), "age": age}
+    except Exception as e:
+        return {"error": type(e).__name__}
+
+
+def ci(k, n):
+    if not n: return "-"
+    p, z = k / n, 1.96; den = 1 + z * z / n; mid = (p + z * z / 2 / n) / den; half = z * math.sqrt(p * (1 - p) / n + z * z / 4 / n / n) / den
+    return f"{k}/{n} = {100 * p:.0f}% (95% {100 * (mid - half):.0f}-{100 * (mid + half):.0f})"
+
+
+if len(sys.argv) > 4 and sys.argv[4] == "relate":
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        res = [r for r in ex.map(relate, sample) if r]
+    bad = Counter(r["error"] for r in res if "error" in r); res = [r for r in res if "error" not in r]
+    h, nh = [r for r in res if r["H"]], [r for r in res if not r["H"]]
+    print(f"classified {len(res)}, errors {dict(bad)}, ${backend.usd():.2f}")
+    def line(name, f):
+        print(f"{name:38} Helpful {ci(sum(map(f, h)), len(h))} | Not Helpful {ci(sum(map(f, nh)), len(nh))}")
+    for k in FIT["properties"]["post_kind"]["enum"]: line("post: " + k, lambda r: r["kind"] == k)
+    for k in FIT["properties"]["note_effect"]["enum"]: line("note: " + k, lambda r: r["effect"] == k)
+    line("main point survives the note", lambda r: r["survives"]); line("about media origin", lambda r: r["media"]); line("two or more sites", lambda r: r["sites"] >= 2)
+    fc = lambda r: r["kind"] == "factual_claim" and r["effect"] == "main_point_false"
+    line("factual claim, main point false", fc); line("  and two or more sites", lambda r: fc(r) and r["sites"] >= 2)
+    for lo, hi in ((0, 2), (2, 4), (4, 8), (8, 1e9)): line(f"post age at the note {lo}-{hi if hi < 1e8 else ''}h", lambda r: lo <= r["age"] < hi)
+    print("ours: " + "; ".join(f"{'Helpful' if r['H'] else 'Not Helpful'}: {r['kind']}, {r['effect']}" for r in res if r["own"]))
+    raise SystemExit(0)
+
+
 def review(n):
     r = notes[n]; p = posts.get(r["tweetId"])
     if not p:
@@ -91,12 +152,6 @@ with ThreadPoolExecutor(max_workers=10) as ex:
     res = [r for r in ex.map(review, sample) if r]
 bad = [r for r in res if "error" in r]; res = [r for r in res if "error" not in r]
 print(f"reviewed {len(res)}, errors {dict(Counter(r['error'] for r in bad))}, {time.time() - t0:.0f}s, ${backend.usd():.2f}")
-
-
-def ci(k, n):
-    if not n: return "-"
-    p, z = k / n, 1.96; den = 1 + z * z / n; mid = (p + z * z / 2 / n) / den; half = z * math.sqrt(p * (1 - p) / n + z * z / 4 / n / n) / den
-    return f"{k}/{n} = {100 * p:.0f}% (95% {100 * (mid - half):.0f}-{100 * (mid + half):.0f})"
 
 
 h, nh = [r for r in res if r["H"]], [r for r in res if not r["H"]]

@@ -11,6 +11,9 @@ on:
         required: true
       own:
         default: ""
+      mode:
+        description: review, or relate (how each note relates to its post)
+        default: review
 
 permissions:
   contents: read
@@ -36,11 +39,12 @@ jobs:
       - name: Check
         run: |
           echo "$WRITERS" | tr ',' '\n' > /tmp/writers.txt
-          uv run tools/check_review.py "$PER_STATUS" /tmp/writers.txt "$OWN"
+          uv run tools/check_review.py "$PER_STATUS" /tmp/writers.txt "$OWN" "$MODE"
         env:
           WRITERS: ${{ inputs.writers }}
           PER_STATUS: ${{ inputs.per_status }}
           OWN: ${{ inputs.own }}
+          MODE: ${{ inputs.mode }}
           LLM_BACKEND: qwen
           QWEN_MODEL: google/gemma-4-31b-it
           QWEN_WRITER_THINKING: "1"
