@@ -4,7 +4,7 @@ only model in the pipeline is the open-weight one.
 
   web_search   a web search API (SEARCH_PROVIDER: brave, tavily, keenable, or gdelt for keyless news search)
   read_page    fetch a page and return its visible text (Internet Archive copy if the site refuses)
-  x_search     recent posts on X through the official API (each returned post is billed by X)
+  x_search     recent posts on X through the official API (each returned post is billed by X); only with X_SEARCH=1
 
 More (reverse image search, video frames and transcript) plug in through register(). available() is
 what the model is offered: a tool whose service is not configured is left out, not offered to fail.
@@ -189,7 +189,9 @@ def _gdelt(query: str) -> Dict:
             break
     return {"error": text[:200] or f"HTTP {r.status_code}"}
 @register("x_search", "Search posts on X from the last 7 days (official API). Use sparingly: for the original of a clip or quote, or what an official account posted.",
-          {"query": {"type": "string", "description": "X search syntax, e.g. from:nasa moon"}}, ["query"])
+          {"query": {"type": "string", "description": "X search syntax, e.g. from:nasa moon"}}, ["query"],
+          # Off: xurl's OAuth 1.0a signature is refused (401) for any query with a space or colon, so all 138 calls failed.
+          ready=lambda: os.getenv("X_SEARCH") == "1")
 def x_search(query: str) -> Dict:
     from urllib.parse import quote
 

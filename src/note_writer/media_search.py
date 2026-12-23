@@ -64,7 +64,7 @@ def describe_plan(queries: list[dict]) -> str:
         return ''
     lines = [
         '\nMedia-origin research plan. These are planned queries, not executed search results.',
-        'Use web_search and x_search on the useful routes below in the existing research call.',
+        'Use web_search on the useful routes below in the existing research call.',
         'Quoted post text, machine transcripts and reverse-search labels are unverified search leads.',
         'Read the supplied frames for distinctive visible text, watermark, logo, person and location cues;',
         'search those cues with a short spoken phrase. If an exact transcript search misses, try the',
