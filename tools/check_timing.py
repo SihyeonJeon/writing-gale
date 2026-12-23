@@ -203,6 +203,24 @@ def when(p, ok):
 
 grew = lambda x, a: x[1] >= 1 - 1e-6 and x[0] - a[0] <= 7200000 and x[1] - a[1] >= 1 - 1e-6
 seen_now = lambda x, a: x[0] == a[0]
+NEW = datetime(2026, 12, 22, 18, tzinfo=timezone.utc).timestamp() * 1000  # the current rule went live
+for k in ("small", "large", "xl"):
+    v = [first[p] - feed[p][k] for p in first if p in feed and feed[p][k] > 0 and first[p] > lo]
+    n = sum(p in feed for p in first if first[p] > lo)
+    print(f"posts first seen since Dec 10 that are in the {k} feed data: {len(v)} of {n}; first sight after {k} entry: {dist(v)}; within -10..+10 min {sum(abs(x) <= 600000 for x in v)}")
+subs_ts = sorted(ms(r["ts"]) for r in led if r["decision"] == "submitted" and r.get("test_mode") is False)
+at_cap = lambda t: sum(t - 86400000 < x <= t for x in subs_ts)
+print("posts qualifying since the current rule went live (UTC): qualified, min from first sight, notes in the 24h before, min from qualifying to first result, result")
+FINAL = {"submitted", "error", "submit_error", "gate_failed", "evaluator_skip", "prefilter_skip", "duplicate", "post_full", "quota_reached", "NO NOTE NEEDED", "NOT ENOUGH EVIDENCE"}
+res = defaultdict(list)
+for r in led:
+    if r["decision"] in FINAL:
+        res[r["post_id"]].append((ms(r["ts"]), "full" if "number of AI API notes" in str(r.get("error")) else r["decision"]))
+for p in sorted(snaps, key=lambda p: first.get(p, 0)):
+    if p in first and (q := qualifies(p)) and q > NEW:
+        rs = [x for x in res[p] if x[0] >= NEW]
+        out = f"{(rs[0][0] - q) / 60000:.0f} min, {rs[0][1]}" + (f" x{len(rs)}, last {rs[-1][1]}" if len(rs) > 1 else "") if rs else "never researched"
+        print(f"   {datetime.fromtimestamp(q / 1000, timezone.utc):%d %H:%M}, {(q - first[p]) / 60000:.0f}, {at_cap(q)}, {out}")
 RULES = {
     "current: growing, 4+, or 1+ with 1M+ views": lambda x, a: grew(x, a) or x[1] >= 4 - 1e-6 or (x[1] >= 1 - 1e-6 and 10 ** x[2] >= 1e6),
     "every post at first sight": seen_now,
