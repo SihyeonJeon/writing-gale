@@ -332,6 +332,16 @@ class TestNoteTarget(unittest.TestCase):
 
 class PostsRatersLookAt(unittest.TestCase):
     def test_growing_or_widely_seen_requested_posts_are_researched(self):
+        worked = self._run_with({})
+        self.assertEqual(sorted(worked), ["3", "4", "5", "6"])
+        self.assertEqual(worked[-1], "3")  # its requests are not growing
+
+    def test_newest_pick_goes_first_and_old_picks_are_dropped(self):
+        now = datetime.now(timezone.utc)
+        ago = {pid: now - timedelta(minutes=m) for pid, m in {"3": 1, "4": 10, "5": 121, "6": 90}.items()}
+        self.assertEqual(self._run_with(ago), ["4", "6", "3"])
+
+    def _run_with(self, qualified):
         from datetime import datetime, timedelta, timezone
         from unittest.mock import patch
         import main
@@ -350,6 +360,7 @@ class PostsRatersLookAt(unittest.TestCase):
              patch("main.ledger.all_records", return_value=[]), \
              patch("main.ledger.handled_post_ids", return_value=set()), \
              patch("main.ledger.first_seen", return_value={}), \
+             patch("main.ledger.qualified_at", return_value=dict(qualified)), \
              patch("main.ledger.first_seen_requests", return_value=first), \
              patch("main.ledger.latest_feed_observations", return_value={}), \
              patch("main.ledger.seen_post_ids", return_value=set()), \
@@ -358,8 +369,7 @@ class PostsRatersLookAt(unittest.TestCase):
              patch("main.get_posts_eligible_for_notes", return_value=list(posts.values())), \
              patch("main._worker", side_effect=lambda post, *a, **k: worked.append(post.post.post_id)):
             main.main(num_posts=10, concurrency=1, test_mode=False)
-        self.assertEqual(sorted(worked), ["3", "4", "5", "6"])
-        self.assertEqual(worked[0], "6")  # both reasons hold
+        return worked
 
 
 class SourceAccess(unittest.TestCase):

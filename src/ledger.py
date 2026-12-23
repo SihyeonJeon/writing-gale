@@ -124,6 +124,18 @@ def first_seen() -> Dict[str, datetime]:
     return out
 
 
+def qualified_at() -> Dict[str, datetime]:
+    """When each post first met the picking rule (the time of its `qualified` record)."""
+    out: Dict[str, datetime] = {}
+    for rec in all_records():
+        if rec.get("decision") == "qualified":
+            try:
+                out.setdefault(str(rec.get("post_id")), datetime.fromisoformat(rec["ts"]))
+            except (KeyError, ValueError):
+                continue
+    return out
+
+
 def first_seen_requests() -> Dict[str, tuple]:
     """For each post: (time of its first `seen` record, note requests at that moment)."""
     out: Dict[str, tuple] = {}

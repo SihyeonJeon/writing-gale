@@ -271,15 +271,28 @@ def main(
         alone = float(os.getenv("REQUESTS_ALONE") or 4)
         seen_req, now = ledger.first_seen_requests(), datetime.now(timezone.utc)
         def reasons(t):
-            """How many of growth (or many requests) and reach hold; 0 when the post is left alone."""
+            """(requests growing or many, projected reach high); both False when the post is left alone."""
             req_now, first = 2 ** t[2]["demand"] - 1, seen_req.get(str(t[0].post.post_id))
             if req_now < 1 - 1e-6:
-                return 0
+                return False, False
             grew = bool(first) and (now - first[0]).total_seconds() <= 7200 and req_now - first[1] >= 1 - 1e-6
-            return int(grew or req_now >= alone - 1e-6) + int(10 ** t[2]["views_24h"] >= views_min)
+            return grew or req_now >= alone - 1e-6, 10 ** t[2]["views_24h"] >= views_min
         young = len(ranked)
-        ranked = sorted((t for t in ranked if reasons(t)), key=lambda t: -reasons(t))  # stable: score order inside
-        print(f"  {len(ranked)} of {young} posts under {max_age:g}h have growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views")
+        ranked = [t for t in ranked if any(reasons(t))]
+        # While the daily cap is used up, picked posts queue. API-written notes on such posts were rated Helpful 26% of
+        # the time within two hours of the post qualifying (129 notes) and 4% later (25), and a post takes only three of
+        # them. So growing requests go first, then the post that qualified last, and none waits over QUEUE_MAX_MIN.
+        # Replayed at 10 notes a day the limit cost nothing (check_timing run on data of Dec 10-19).
+        since = ledger.qualified_at()
+        for t in ranked:
+            pid = str(t[0].post.post_id)
+            if pid not in since:
+                since[pid] = now
+                ledger.record(pid, "qualified")
+        queue_max = float(os.getenv("QUEUE_MAX_MIN") or 120) * 60
+        waited = lambda t: (now - since[str(t[0].post.post_id)]).total_seconds()
+        ranked = sorted((t for t in ranked if waited(t) <= queue_max), key=lambda t: (not reasons(t)[0], waited(t)))
+        print(f"  {len(ranked)} of {young} posts under {max_age:g}h have growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views, and qualified under {queue_max / 60:.0f} min ago")
     eligible_posts = [p for p, _, _ in ranked[:num_posts]]
     if skipped:
         print(f"  Skipping {len(skipped)} posts already handled (see data/ledger.jsonl)")
