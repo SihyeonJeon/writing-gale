@@ -106,6 +106,52 @@ for w in writers + [own]:
     n = lambda x, s: sum(r["s"] == s for r in x)
     print(f"  {name[w]}: {len(v)} notes; first 50: {n(f, H)}/{n(f, NH)}; after: {n(g, H)}/{n(g, NH)} of {len(g)}; per day " + " ".join(f"{d}:{c[d]}" for d in sorted(c)))
 
+print("\n== what separates Helpful from the rest: all listed writers, settled period only")
+LIM = ((5, "0-5"), (15, "5-15"), (30, "15-30"), (60, "30-60"), (120, "60-120"), (240, "120-240"), (1e12, "240+"))
+def delay(r):
+    x = feed.get(r["tweetId"], {}).get("Xl", -1)
+    return (r["t"] - x) / 60000 if x > 0 else None
+def bucket(r):
+    d = delay(r)
+    return None if d is None else next(l for m, l in LIM if d < m)
+old = lambda r: r["t"] < last - 2 * 86400000
+def table(title, sets, key):
+    print(f"  {title}")
+    for lab, v in sets:
+        c = defaultdict(Counter)
+        for r in v:
+            if (k := key(r)) is not None:
+                c[k]["n"] += 1; c[k][r["s"]] += 1
+        print(f"    {lab}: " + "; ".join(f"{k}: {c[k][H]}/{c[k][NH]} of {c[k]['n']} ({100 * c[k][H] / c[k]['n']:.1f}%/{100 * c[k][NH] / c[k]['n']:.1f}%)" for k in sorted(c, key=lambda k: [l for _, l in LIM].index(k) if k in [l for _, l in LIM] else str(k))))
+early = [r for w in writers for r in by[w][:50] if old(r)]
+rest = [r for w in writers for r in by[w][50:] if old(r)]
+sets = (("first 50 notes", early), ("later notes", rest), ("us", [r for r in by[own] if old(r)]))
+table("Helpful/Not Helpful by minutes from feed entry to note", sets, bucket)
+table("by post age at note", sets, lambda r: next(l for m, l in ((2, "0-2h"), (4, "2-4h"), (8, "4-8h"), (16, "8-16h"), (1e9, "over 16h")) if (r["t"] - made(r["tweetId"])) / 3600000 < m))
+base = defaultdict(Counter)
+for r in early + rest:
+    if (b := bucket(r)):
+        base[b]["n"] += 1; base[b][r["s"]] += 1
+mine_ = [b for r in by[own] if old(r) and (b := bucket(r))]
+print(f"  us: {len(mine_)} notes; expected at the others' rates for the same minutes: Helpful {sum(base[b][H] / base[b]['n'] for b in mine_):.1f}, Not Helpful {sum(base[b][NH] / base[b]['n'] for b in mine_):.1f}; "
+      f"if all within 15 min: Helpful {len(mine_) * (base['0-5'][H] + base['5-15'][H]) / (base['0-5']['n'] + base['5-15']['n']):.1f}")
+print("  within-writer check (each writer's own fast and slow notes; Mantel-Haenszel odds ratio, Helpful, within 15 min against over 60 min):", end=" ")
+num = den = 0; used = 0
+for w in writers:
+    f = [r["s"] == H for r in by[w] if old(r) and (d := delay(r)) is not None and d < 15]; g = [r["s"] == H for r in by[w] if old(r) and (d := delay(r)) is not None and d >= 60]
+    if f and g:
+        n_ = len(f) + len(g); num += sum(f) * (len(g) - sum(g)) / n_; den += sum(g) * (len(f) - sum(f)) / n_; used += 1
+print(f"{num / den if den else float('nan'):.2f} over {used} writers")
+print("  writers with 30+ notes, by share of notes within 15 min:")
+rk = sorted(([sum((delay(r) or 1e9) < 15 for r in v) / len(v), sum(r["s"] == H for r in v), sum(r["s"] == NH for r in v), len(v)] for w in writers if len(v := [r for r in by[w] if old(r)]) >= 30), reverse=True)
+for i in range(3):
+    g = rk[i * len(rk) // 3:(i + 1) * len(rk) // 3]
+    print(f"    third {i + 1} ({pct(sum(x[0] for x in g), len(g))} fast): {len(g)} writers, Helpful {sum(x[1] for x in g) / sum(x[3] for x in g):.1%}, Not Helpful {sum(x[2] for x in g) / sum(x[3] for x in g):.1%}")
+S = {r["noteId"]: shape(r) for r in notes}
+table("by number of source sites", sets, lambda r: min(S[r["noteId"]]["sites"], 3))
+table("by note length", sets, lambda r: next(l for m, l in ((120, "a <120"), (180, "b 120-180"), (240, "c 180-240"), (9999, "d 240+")) if S[r["noteId"]]["chars"] < m))
+table("by script of the note", sets, lambda r: "Japanese" if re.search("[ぁ-んァ-ン]", r["summary"]) else "Arabic" if re.search("[؀-ۿ]", r["summary"]) else "Latin" if re.search("[a-zA-Z]{4}", URL.sub("", r["summary"])) else "other")
+
 print("\n== timing and picks (medians); requests and views from our own snapshots before their note")
 for w in writers + [own]:
     v = [r for r in by[w] if r["t"] > led0]
