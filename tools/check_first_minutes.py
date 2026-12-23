@@ -2,7 +2,7 @@
 
 Aggregates only.   uv run --with scikit-learn --with numpy tools/check_first_minutes.py data/ledger.jsonl <writer id to profile>
 """
-import csv, io, json, math, sys, tempfile, urllib.request, zipfile
+import csv, io, json, math, sys, tempfile, warnings, urllib.request, zipfile
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +13,7 @@ from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-csv.field_size_limit(10**9)
+csv.field_size_limit(10**9); warnings.filterwarnings("ignore")
 who = sys.argv[2]
 BASE = "https://ton.twimg.com/birdwatch-public-data/{d:%Y/%m/%d}/{kind}/{kind}-{i:05d}.zip"
 ts = lambda r: datetime.fromisoformat(r["ts"]).timestamp()
@@ -119,3 +119,57 @@ for T in (0, 5, 10, 15, 30, 60, 120):
     print(f"  after {T:>3} min: all signals AUC {roc_auc_score(y, oof):.3f} (95% {np.percentile(bs, 2.5):.3f}-{np.percentile(bs, 97.5):.3f}); best 10 a day {a:.1%}, best 20 {b:.1%} (n={n}); requests alone, best 10 {c:.1%}")
     if T in (0, 10, 30): print("      each signal alone:", ", ".join(f"{k} {roc_auc_score(y, X[:, i]):.2f}" for i, k in enumerate(NAMES)))
 print("speed: Helpful share of comparable writers by minutes from entry:", RATE)
+
+print("\n== is it real? (5 and 10 minutes)")
+second = lambda p, T: any(60 < ts(r) - ts(first[p]) <= T * 60 + 30 for r in snaps[p])
+fit = lambda X, y: make_pipeline(StandardScaler(), LogisticRegression(C=.1, max_iter=2000)).fit(X, y)
+order = sorted(set(day))
+for T in (5, 10):
+    has = np.array([second(p, T) for p in P])
+    print(f"  {T} min: a second snapshot exists for {has.sum()} of {len(P)} posts; Helpful-noted {y[has].mean():.1%} with, {y[~has].mean():.1%} without; per day " + str({d[5:]: f"{has[day == d].sum()}/{(day == d).sum()}" for d in order}))
+    X = np.array([x_at(p, T) for p in P], float); X0 = np.array([x_at(p, 0) for p in P], float)
+    for name, Z in (("first sight only", X0), ("first minutes", X)):
+        oof = np.full(len(P), np.nan)
+        for d in order:
+            tr = has & (day != d); te = has & (day == d)
+            if te.any(): oof[te] = fit(Z[tr], y[tr]).predict_proba(Z[te])[:, 1]
+        fwd = np.full(len(P), np.nan); days_ = [d for d in order if (has & (day == d)).any()]
+        for d in days_[len(days_) // 2:]:
+            tr = has & (day < d); te = has & (day == d)
+            if y[tr].sum() >= 10: fwd[te] = fit(Z[tr], y[tr]).predict_proba(Z[te])[:, 1]
+        a, b = ~np.isnan(oof), ~np.isnan(fwd)
+        k = lambda v, m: y[m][np.argsort(-v[m])[: max(1, int(.1 * m.sum()))]].mean()
+        print(f"    only posts with a second snapshot, {name}: AUC {roc_auc_score(y[a], oof[a]):.3f}, top tenth {k(oof, a):.1%} of base {y[a].mean():.1%} | trained on earlier days only: AUC {roc_auc_score(y[b], fwd[b]):.3f} (n={b.sum()}, {y[b].sum()} Helpful), top tenth {k(fwd, b):.1%}")
+    print("    without a second snapshot: gaps to the next one, min:", q([(ts(r[1]) - ts(r[0])) / 60 for p in P if not second(p, T) and len(r := snaps[p]) > 1]), "; never seen again within 2h:", sum(len(snaps[p]) < 2 for p in P))
+
+print("\n== replay in time order, 10 notes in any 24 hours, one in two picked posts becoming a note")
+speed = lambda m: next((v for lim, v in RATE if m < lim), .009)
+rate = lambda t: float(t)
+def rule_now(p):
+    """When the live rule picks the post: a request, and growth, four requests or a million projected views; seen under 120 min ago."""
+    s0 = first[p]; r0 = 2 ** float(s0.get("demand") or 0) - 1
+    for r in snaps[p]:
+        n, w = 2 ** float(r.get("demand") or 0) - 1, ts(r) - ts(s0)
+        if w <= 7200 and n >= 1 - 1e-6 and (n - r0 >= 1 - 1e-6 or n >= 4 - 1e-6 or 10 ** float(r.get("views_24h") or 0) >= 1e6): return ts(r)
+def play(events, name):
+    out = []
+    for seed in range(40):
+        g = np.random.default_rng(seed); used, got = [], []
+        for t, p in sorted(events):
+            used = [u for u in used if t - u < 86400]
+            if len(used) >= 10 or g.random() > .5: continue
+            used.append(t); got.append((p, (t - ts(first[p])) / 60 + 4))
+        out.append((len(got), sum(p in helpful for p, _ in got), sum((p in helpful) * speed(m) / .078 for p, m in got), np.median([m for _, m in got]) if got else 0))
+    o = np.mean(out, axis=0); n = len(order)
+    print(f"  {name}: {len(events) / n:.0f} picked a day, notes {o[0] / n:.1f} a day, on Helpful-noted posts {o[1] / max(o[0], 1):.1%} = {o[1] / n:.2f} a day, weighted by speed {o[2] / n:.2f}, median {o[3]:.0f} min after first sight")
+play([(t, p) for p in P if (t := rule_now(p))], "live rule (growth in requests)")
+play([(ts(first[p]), p) for p in P if float(first[p].get("demand") or 0) >= 1 - 1e-6], "at first sight, a request")
+for T in (5, 10):
+    X = np.array([x_at(p, T) for p in P], float); oof = np.zeros(len(P))
+    for d in order: tr = day != d; oof[~tr] = fit(X[tr], y[tr]).predict_proba(X[~tr])[:, 1]
+    for per in (10, 15, 20, 30):
+        cut = np.sort(oof)[::-1][min(len(P) - 1, per * len(order))]
+        play([(ts(first[p]) + T * 60, p) for p, v in zip(P, oof) if v > cut], f"first {T} minutes, {per} a day over the line")
+        if per == 20: play([(ts(first[p]) + T * 60, p) for p, v in zip(P, oof) if v > cut] + [(t, p) for p, v in zip(P, oof) if v <= cut and (t := rule_now(p))], f"first {T} minutes, 20 a day, then the live rule")
+m = fit(X := np.array([x_at(p, 5) for p in P], float), y); sc, lr = m[0], m[1]
+print("fit at 5 minutes (standardised):", {k: round(float(c), 2) for k, c in zip(NAMES, lr.coef_[0])})
