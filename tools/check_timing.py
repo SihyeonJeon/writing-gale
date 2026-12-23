@@ -9,6 +9,7 @@ feeds. Prints aggregate figures only.
 import csv, io, json, os, sys, tempfile, urllib.request, zipfile
 from bisect import bisect_left
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 csv.field_size_limit(10**9)
@@ -20,23 +21,38 @@ made = lambda pid: (int(pid) >> 22) + 1288834974657
 ms = lambda iso: datetime.fromisoformat(iso).timestamp() * 1000
 
 
-def rows(kind):
+def part(kind, d, i):
+    path = tempfile.mktemp(suffix=".zip")
+    try:
+        urllib.request.urlretrieve(BASE.format(d=d, kind=kind, i=i), path)
+        return path
+    except Exception:
+        return None
+
+
+def files(kind):
+    """The newest day's parts of one kind."""
     for back in range(6):
-        d, i = datetime.now(timezone.utc) - timedelta(days=back), 0
-        while True:
-            path = tempfile.mktemp(suffix=".zip")
-            try:
-                urllib.request.urlretrieve(BASE.format(d=d, kind=kind, i=i), path)
-            except Exception:
-                break
-            with zipfile.ZipFile(path) as z:
-                for name in z.namelist():
-                    with z.open(name) as f:
-                        yield from csv.DictReader(io.TextIOWrapper(f, "utf-8", newline=""), delimiter="\t")
-            os.remove(path); i += 1
-        if i:
-            print(f"[{kind}: file of {d.date()}]")
-            return
+        d, out = datetime.now(timezone.utc) - timedelta(days=back), []
+        while (path := part(kind, d, len(out))):
+            out.append(path)
+        if out:
+            return out, d.date()
+    raise SystemExit(f"no {kind} file")
+
+
+pool = ThreadPoolExecutor(4)
+FILES = {k: pool.submit(files, k) for k in ("userEnrollment", "notes", "noteStatusHistory", "batSignals")}
+
+
+def rows(kind):
+    paths, day = FILES[kind].result()
+    print(f"[{kind}: file of {day}]")
+    for path in paths:
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                with z.open(name) as f:
+                    yield from csv.DictReader(io.TextIOWrapper(f, "utf-8", newline=""), delimiter="\t")
 
 
 def dist(v, unit="min", div=60000):
@@ -58,7 +74,7 @@ for r in rows("batSignals"):
     try:
         if made(r["tweetId"]) >= START - 86400000:
             feed[r["tweetId"]] = {k: int(float(r.get(c) or -1)) for k, c in
-                                  (("small", "apiSmallFeedEligibleTimestamp"), ("large", "apiLargeFeedEligibleTimestamp"), ("xl", "apiXlFeedEligibleTimestamp"))}
+                                  (("small", "apiSmallFeedEligibleAtMillis"), ("large", "apiLargeFeedEligibleAtMillis"), ("xl", "apiXlFeedEligibleAtMillis"))}
     except (ValueError, TypeError, KeyError):
         continue
 print("request data columns:", header)
@@ -95,7 +111,7 @@ for name, sel in (("top 10 by Helpful", lambda w: w in top), ("other", lambda w:
     print(f"   on posts never in small feed: {sum(p in feed and feed[p]['small'] <= 0 for p, *_ in ns)}")
 print("per top writer: notes, Helpful, Not Helpful, median min after small entry, share written before small entry or outside it")
 for w in sorted(top, key=lambda w: -rec[w][1]):
-    f = sorted((t - feed[p]["small"]) / 60000 if feed[p]["small"] > 0 else None or -1e9 for p, v in by_post.items() if p in feed for t, x, _ in v if x == w)
+    f = sorted((t - feed[p]["small"]) / 60000 if feed[p]["small"] > 0 else -1e9 for p, v in by_post.items() if p in feed for t, x, _ in v if x == w)
     inside = [x for x in f if x >= 0]
     print(f"   {rec[w]}  {inside[len(inside) // 2] if inside else float('nan'):.0f} min  {sum(x < 0 for x in f) / max(1, len(f)):.0%}")
 
@@ -166,3 +182,46 @@ print("picked posts:", len(pick), "; wait from first sight to qualifying:", dist
 for label, at in (("first sight", lambda f, q: f), ("qualifying", lambda f, q: q), ("qualifying + 10 min", lambda f, q: q + 600000), ("ever", lambda f, q: 9e15)):
     c = Counter(min(sum(x < at(f, q) and w != own for x, w, _ in by_post.get(p, [])), 8) for p, f, q in pick)
     print(f"   at {label}: " + ", ".join(f"{k}: {c[k]}" for k in sorted(c)))
+
+print("\n== rules compared: does the post end with a Helpful note, and is a place still open 7 minutes after the pick")
+note_post = {}
+helped, any_note = set(), set()
+for r in rows("notes"):
+    if r["tweetId"] in first:
+        note_post[r["noteId"]] = r["tweetId"]; any_note.add(r["tweetId"])
+for r in rows("noteStatusHistory"):
+    if r["noteId"] in note_post and r["currentStatus"] == H:
+        helped.add(note_post[r["noteId"]])
+lo, hi = START + 4 * 86400000, last - 2 * 86400000
+pool_ = [p for p in snaps if p in first and lo < first[p] < hi and snaps[p][0][3] < 8]
+days = (hi - lo) / 86400000; mid = (lo + hi) / 2
+
+
+def when(p, ok):
+    return next((x[0] for x in snaps[p] if x[3] < 8 and ok(x, snaps[p][0])), None)
+
+
+grew = lambda x, a: x[1] >= 1 - 1e-6 and x[0] - a[0] <= 7200000 and x[1] - a[1] >= 1 - 1e-6
+seen_now = lambda x, a: x[0] == a[0]
+RULES = {
+    "current: growing, 4+, or 1+ with 1M+ views": lambda x, a: grew(x, a) or x[1] >= 4 - 1e-6 or (x[1] >= 1 - 1e-6 and 10 ** x[2] >= 1e6),
+    "every post at first sight": seen_now,
+    "first sight, 1+ request": lambda x, a: seen_now(x, a) and x[1] >= 1 - 1e-6,
+    "first sight, 2+ requests": lambda x, a: seen_now(x, a) and x[1] >= 2 - 1e-6,
+    "first sight, 300k+ views": lambda x, a: seen_now(x, a) and 10 ** x[2] >= 3e5,
+    "first sight, 1M+ views": lambda x, a: seen_now(x, a) and 10 ** x[2] >= 1e6,
+    "first sight, 1+ request and 300k+ views": lambda x, a: seen_now(x, a) and x[1] >= 1 - 1e-6 and 10 ** x[2] >= 3e5,
+    "first sight, 1+ request and 1M+ views": lambda x, a: seen_now(x, a) and x[1] >= 1 - 1e-6 and 10 ** x[2] >= 1e6,
+    "current, or 1+ with 300k+ views": lambda x, a: grew(x, a) or x[1] >= 4 - 1e-6 or (x[1] >= 1 - 1e-6 and 10 ** x[2] >= 3e5),
+    "growing only": grew,
+}
+print(f"{len(pool_)} posts young at first sight over {days:.1f} days; Helpful-noted {sum(p in helped for p in pool_) / max(1, len(pool_)):.1%}")
+for name, ok in RULES.items():
+    pk = [(p, t) for p in pool_ if (t := when(p, ok))]
+    if not pk:
+        continue
+    placed = [sum(x < t + 420000 and w != own for x, w, _ in by_post.get(p, [])) for p, t in pk]
+    is_open = [n < 3 for n in placed]; h = [p in helped for p, _ in pk]; late = [p in helped for p, t in pk if first[p] > mid]
+    waits = sorted((t - first[p]) / 60000 for p, t in pk)
+    print(f"   {name}: {len(pk) / days:.0f}/day, Helpful-noted {sum(h) / len(h):.1%} (later half {sum(late) / max(1, len(late)):.1%}), place open {sum(is_open) / len(pk):.0%}, "
+          f"no API note yet {sum(n == 0 for n in placed) / len(pk):.0%}, both Helpful-noted and open {sum(a and b for a, b in zip(h, is_open)) / len(pk):.1%}, wait median {waits[len(waits) // 2]:.0f} min")
