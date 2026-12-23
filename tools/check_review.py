@@ -1,0 +1,108 @@
+"""Does the source review step (src/note_writer/critic.py) tell Helpful notes from Not Helpful ones?
+
+Takes notes by API note writers whose status is settled in the public Community Notes data, equal numbers of each
+status, runs the review on each, and prints aggregate figures only. No post or note text is printed.
+
+    uv run tools/check_review.py <notes per status> <file with one writer id per line> [writer id always included]
+"""
+import csv, html, io, json, math, os, random, subprocess, sys, tempfile, time, urllib.request, zipfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+from agent import backend, tools
+from data_models import Media, Post, PostWithContext
+from note_writer import write_note
+from note_writer.critic import critique
+from note_writer.gates import extract_urls, source_sites
+
+tools.REGISTRY.pop("x_search", None)  # it could return the notes already shown on these older posts
+csv.field_size_limit(10**9)
+BASE = "https://ton.twimg.com/birdwatch-public-data/{d:%Y/%m/%d}/{kind}/{kind}-{i:05d}.zip"
+per_status, writers = int(sys.argv[1]), {l.strip() for l in open(sys.argv[2]) if l.strip()}
+own = sys.argv[3] if len(sys.argv) > 3 else ""
+
+
+def rows(kind):
+    for back in range(6):
+        d, i = datetime.now(timezone.utc) - timedelta(days=back), 0
+        while True:
+            path = tempfile.mktemp(suffix=".zip")
+            try:
+                urllib.request.urlretrieve(BASE.format(d=d, kind=kind, i=i), path)
+            except Exception:
+                break
+            with zipfile.ZipFile(path) as z:
+                for name in z.namelist():
+                    with z.open(name) as f:
+                        yield from csv.DictReader(io.TextIOWrapper(f, "utf-8", newline=""), delimiter="\t")
+            os.remove(path); i += 1
+        if i:
+            return
+
+
+notes = {r["noteId"]: r for r in rows("notes") if r["noteAuthorParticipantId"] in writers and r["createdAtMillis"] >= "1793491200000"
+         and r["classification"] == "MISINFORMED_OR_POTENTIALLY_MISLEADING"}
+status = {r["noteId"]: r["currentStatus"] for r in rows("noteStatusHistory") if r["noteId"] in notes}
+H, NH = "CURRENTLY_RATED_HELPFUL", "CURRENTLY_RATED_NOT_HELPFUL"
+random.seed(1)
+sample = []
+for s in (H, NH):
+    ids = sorted(n for n in notes if status.get(n) == s); mine = [n for n in ids if notes[n]["noteAuthorParticipantId"] == own]
+    rest = [n for n in ids if n not in mine]; random.shuffle(rest)
+    sample += mine + rest[: max(0, per_status - len(mine))]
+    print(f"{s}: {len(ids)} notes by {len(writers)} writers, {len(mine)} of them ours")
+
+posts = {}
+want = sorted({notes[n]["tweetId"] for n in sample})
+for k in range(0, len(want), 100):
+    out = subprocess.run(["xurl", "/2/tweets?ids=" + ",".join(want[k:k + 100]) + "&tweet.fields=created_at,author_id,note_tweet,referenced_tweets"
+                          "&expansions=attachments.media_keys,referenced_tweets.id&media.fields=url,preview_image_url,type"],
+                         capture_output=True, text=True).stdout
+    d = json.loads(out); inc = d.get("includes", {}); media = {m["media_key"]: m for m in inc.get("media", [])}; refs = {t["id"]: t for t in inc.get("tweets", [])}
+    def post(t):
+        return Post(post_id=t["id"], author_id=t.get("author_id") or "", created_at=t["created_at"], text=(t.get("note_tweet") or {}).get("text") or t["text"],
+                    media=[Media(media_key=m, media_type=media[m]["type"], url=media[m].get("url"), preview_image_url=media[m].get("preview_image_url"))
+                           for m in (t.get("attachments") or {}).get("media_keys", []) if m in media])
+    for t in d.get("data", []):
+        rel = {r["type"]: refs.get(r["id"]) for r in t.get("referenced_tweets") or []}
+        posts[t["id"]] = PostWithContext(post=post(t), quoted_post=post(rel["quoted"]) if rel.get("quoted") else None,
+                                         in_reply_to_post=post(rel["replied_to"]) if rel.get("replied_to") else None)
+print(f"posts still public: {len(posts)} of {len(want)}", flush=True)
+
+
+def review(n):
+    r = notes[n]; p = posts.get(r["tweetId"])
+    if not p:
+        return None
+    text = html.unescape(r["summary"])
+    try:
+        v = critique(p, write_note._get_post_with_context_description_for_prompt(p) + write_note._source_context(extract_urls(text), text),
+                     text, image_urls=write_note._image_urls(p))
+    except Exception as e:
+        return {"n": n, "error": type(e).__name__}
+    return {"n": n, "H": status[n] == H, "own": r["noteAuthorParticipantId"] == own, "submit": v["submit"], "issues": v["issues"],
+            "sup": v["evidence_supported"], "addr": v["claim_addressed"], "sites": len(source_sites(text, r["tweetId"]))}
+
+
+t0 = time.time()
+with ThreadPoolExecutor(max_workers=10) as ex:
+    res = [r for r in ex.map(review, sample) if r]
+bad = [r for r in res if "error" in r]; res = [r for r in res if "error" not in r]
+print(f"reviewed {len(res)}, errors {dict(Counter(r['error'] for r in bad))}, {time.time() - t0:.0f}s, ${backend.usd():.2f}")
+
+
+def ci(k, n):
+    if not n: return "-"
+    p, z = k / n, 1.96; den = 1 + z * z / n; mid = (p + z * z / 2 / n) / den; half = z * math.sqrt(p * (1 - p) / n + z * z / 4 / n / n) / den
+    return f"{k}/{n} = {100 * p:.0f}% (95% {100 * (mid - half):.0f}-{100 * (mid + half):.0f})"
+
+
+h, nh = [r for r in res if r["H"]], [r for r in res if not r["H"]]
+for name, f in (("passes the review", lambda r: r["submit"]), ("evidence_supported", lambda r: r["sup"]), ("claim_addressed", lambda r: r["addr"]),
+                ("two or more sites", lambda r: r["sites"] >= 2)):
+    print(f"{name:20} Helpful {ci(sum(map(f, h)), len(h))} | Not Helpful {ci(sum(map(f, nh)), len(nh))}")
+for issue in sorted({i for r in res for i in r["issues"]}):
+    print(f"  issue {issue:30} Helpful {sum(issue in r['issues'] for r in h)} | Not Helpful {sum(issue in r['issues'] for r in nh)}")
+print("ours: " + ", ".join(f"{'Helpful' if r['H'] else 'Not Helpful'} {'passes' if r['submit'] else 'stopped'}" for r in res if r["own"]))
