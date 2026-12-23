@@ -173,3 +173,25 @@ for T in (5, 10):
         if per == 20: play([(ts(first[p]) + T * 60, p) for p, v in zip(P, oof) if v > cut] + [(t, p) for p, v in zip(P, oof) if v <= cut and (t := rule_now(p))], f"first {T} minutes, 20 a day, then the live rule")
 m = fit(X := np.array([x_at(p, 5) for p in P], float), y); sc, lr = m[0], m[1]
 print("fit at 5 minutes (standardised):", {k: round(float(c), 2) for k, c in zip(NAMES, lr.coef_[0])})
+
+print("\n== four signals, fitted on 5, 10 and 30 minutes together")
+K = [NAMES.index(k) for k in ("requests", "views per h now", "views speed-up", "replies per h now")]
+XT = {T: np.array([x_at(p, T) for p in P], float)[:, K] for T in (5, 10, 30)}
+pooled = lambda m: fit(np.vstack([XT[T][m] for T in XT]), np.concatenate([y[m]] * len(XT)))
+o4 = {T: np.zeros(len(P)) for T in XT}
+for d in order:
+    m = pooled(day != d)
+    for T in XT: o4[T][day == d] = m.predict_proba(XT[T][day == d])[:, 1]
+fw = np.full(len(P), np.nan)
+for d in order[len(order) // 2:]: fw[day == d] = pooled(day < d).predict_proba(XT[5][day == d])[:, 1]
+b = ~np.isnan(fw); print("  other days held out, AUC:", {T: round(roc_auc_score(y, o4[T]), 3) for T in XT}, f"| trained on earlier days only, 5 min: {roc_auc_score(y[b], fw[b]):.3f}")
+final = pooled(np.ones(len(P), bool)); pf = final.predict_proba(XT[5])[:, 1]
+for per in (15, 20, 25, 30):
+    cut = np.sort(o4[5])[::-1][per * len(order)]; e = [(ts(first[p]) + 300, p) for p, v in zip(P, o4[5]) if v > cut]
+    play(e + [(t, p) for p, v in zip(P, o4[5]) if v <= cut and (t := rule_now(p))], f"line for {per} a day ({np.sort(pf)[::-1][per * len(order)]:.4f}), then the live rule")
+late = np.array([d >= order[len(order) // 2] for d in day]); cut = np.sort(o4[5])[::-1][20 * len(order)]
+for nm, mk in (("first half", ~late), ("second half", late)):
+    pick = mk & (o4[5] > cut); lr_ = np.array([rule_now(p) is not None for p in P]) & mk
+    print(f"  {nm}: over the line {pick.sum()}, Helpful-noted {y[pick].mean():.1%}; live rule {lr_.sum()}, {y[lr_].mean():.1%}; both {(pick & lr_).sum()}")
+print("  mean", final[0].mean_.round(4).tolist(), "scale", final[0].scale_.round(4).tolist(), "coef", final[1].coef_[0].round(4).tolist(), "intercept", round(float(final[1].intercept_[0]), 4))
+
