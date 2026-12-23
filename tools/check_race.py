@@ -90,3 +90,20 @@ for p, r in sorted(picked.items(), key=lambda x: ts(x[1])):
     for x in r.get("validation_trace") or []:
         if x.get("at_s") is not None: stages[x["stage"]] = round(x["at_s"])
     print(f"  {r['ts'][11:16]} {r['pick']} {r.get('early_chance')} pick {r['waited_min']:.1f} done {done_:.1f} research {done_ - r['waited_min']:.1f} {'submitted' if p in sent else tried[p][-1] if tried[p] else '-'} {stages}")
+
+print("\n== what became of the posts we left without a note? posts under 8h at first sight, by our last decision; Helpful = any writer's note on the post")
+got, any_ = defaultdict(set), set(); nn = {}
+for r in rows("notes"):
+    if r["tweetId"] in first and r["noteAuthorParticipantId"] != own: nn[r["noteId"]] = r["tweetId"]; any_.add(r["tweetId"])
+for r in rows("noteStatusHistory"):
+    if r["noteId"] in nn: got[r["currentStatus"]].add(nn[r["noteId"]])
+settled = [p for p in P if ts(first[p]) < last - 3 * 86400]
+groups = defaultdict(list)
+for p in settled: groups["submitted" if p in sent else str(tried[p][-1]) if tried[p] else "never researched"].append(p)
+share = lambda g, s: f"{sum(p in s for p in g)}/{len(g)} = {sum(p in s for p in g) / len(g):.0%}"
+for k, g in sorted(groups.items(), key=lambda x: -len(x[1])):
+    if len(g) < 5: continue
+    e = [p for p in g if C[p] >= .14]
+    print(f"  {k[:40]}: any other note {share(g, any_)}, Helpful {share(g, got[H])}, Not Helpful {share(g, got[NH])}" + (f"; over the early line: Helpful {share(e, got[H])}" if e else ""))
+no = [p for p in groups.get("NO NOTE NEEDED", [])]
+for d in sorted({first[p]["ts"][:10] for p in no}): g = [p for p in no if first[p]["ts"][:10] == d]; print(f"    NO NOTE NEEDED, first seen {d}: Helpful {share(g, got[H])}")

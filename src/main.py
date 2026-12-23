@@ -329,6 +329,8 @@ def main(
         fills = fills[: min(2, max(0, free - keep))]  # two at a time, so that a pass stays short
         for t in picks + fills:
             pid = str(t[0].post.post_id)
+            if pid in _RUNNING:
+                continue  # keep the minute its research started
             _PICKED[pid] = {"pick": "early" if early(t) else "requests" if reasons(t)[0] else "reach" if reasons(t)[1] else "fill",
                             "early_chance": round(chance[pid], 3) if pid in chance else None, "waited_min": round(waited(t), 1)}
         print(f"  {sum(map(early, picks))} posts speeding up in their first minutes (chance {early_min:g}+, best of {len(chance)}: {max(chance.values(), default=0):.2f})")
