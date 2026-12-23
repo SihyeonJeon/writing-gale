@@ -395,6 +395,60 @@ class PostsRatersLookAt(unittest.TestCase):
         return worked
 
 
+class FastPasses(unittest.TestCase):
+    def test_the_ledger_is_read_once_and_new_lines_are_added(self):
+        import json, tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import ledger
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"LEDGER_PATH": str(Path(folder) / "ledger.jsonl")}):
+            self.assertEqual(ledger.all_records(), [])
+            ledger.record("1", "seen", demand=1.0)
+            ledger.record("1", "research_completed", validation_trace=[{"stage": "draft"}], pick="early")
+            self.assertEqual(ledger.seen_post_ids(), {"1"})
+            self.assertNotIn("validation_trace", ledger.all_records()[1])
+            self.assertIn("validation_trace", ledger.ledger_path().read_text())
+            with patch("ledger.json.loads", side_effect=json.loads) as parse:
+                ledger.record("2", "submitted", test_mode=False)
+                self.assertEqual(ledger.submitted_last_24h(False), 1)
+                self.assertEqual(ledger.handled_post_ids(), {"2"})
+                self.assertEqual(parse.call_count, 1)  # only the new line, and only once
+            with ledger.ledger_path().open("a") as f:
+                f.write('{"decision": "seen", "post_')  # a line another thread has not finished
+                f.flush()
+                self.assertEqual(len(ledger.all_records()), 3)
+                f.write('id": "3"}\n')
+            self.assertEqual(ledger.seen_post_ids(), {"1", "3"})
+            ledger.ledger_path().write_text("")
+            self.assertEqual(ledger.all_records(), [])
+
+    def test_a_pass_does_not_wait_for_research_and_does_not_start_a_post_twice(self):
+        import tempfile, threading
+        from concurrent.futures import ThreadPoolExecutor
+        from datetime import datetime, timezone
+        from pathlib import Path
+        from unittest.mock import patch
+        import main
+        post = _post("Official figures announced", pid="77")
+        post.post.created_at = datetime.now(timezone.utc)
+        post.post.public_metrics = {"impression_count": 10, "reply_count": 0}
+        post.note_request_suggestions = ["wrong"] * 5
+        go, started = threading.Event(), []
+        def slow(p, *a, **k):
+            started.append(p.post.post_id)
+            go.wait(10)
+        pool = ThreadPoolExecutor(2)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"LEDGER_PATH": str(Path(folder) / "ledger.jsonl")}), \
+             patch.dict("main._RUNNING", clear=True), patch("main.get_posts_eligible_for_notes", return_value=[post]), patch("main._worker", side_effect=slow):
+            try:
+                for _ in range(3):
+                    main.main(num_posts=5, concurrency=2, test_mode=False, daily_cap=10, background=pool)
+                self.assertEqual(started, ["77"])
+            finally:
+                go.set()
+                pool.shutdown(wait=True)
+
+
 class SourceAccess(unittest.TestCase):
     def test_blocked_and_unknown_sources_fail(self):
         from unittest.mock import patch

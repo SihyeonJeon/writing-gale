@@ -106,7 +106,7 @@ def _worker(
     if note_result.note is not None and not dry_run:
         if submit_guard is not None and not submit_guard():
             ledger.record(post_id, "target_skip", note_text=note_text, test_mode=test_mode)
-            print("".join(log_strings) + "\nTest note target reserved by another worker; skipping submission.")
+            print("".join(log_strings) + "\nNo place left for this note (test target or daily cap); skipping submission.")
             return
         try:
             try:
@@ -145,6 +145,25 @@ _PICKED: dict = {}  # why each post of this run was picked, kept with its resear
 _OBSERVED: dict = {}
 OBSERVE_EVERY_S = 240
 
+# Research in a loop runs beside the feed reads: a post that speeds up while another is being researched is picked
+# within a minute instead of after it.
+_RUNNING: dict = {}  # post id -> the research in progress
+_ACCOUNTED = {"calls": 0, "usd": 0.0}  # model use already written to the ledger
+
+
+def _spend_since_last_summary() -> dict:
+    use = {"llm_calls": USAGE["calls"] - _ACCOUNTED["calls"], "llm_usd": round(USAGE["usd"] - _ACCOUNTED["usd"], 4)}
+    _ACCOUNTED.update(calls=USAGE["calls"], usd=USAGE["usd"])
+    return use
+
+
+def _guarded(run_one: Callable, post: PostWithContext) -> None:
+    try:
+        run_one(post)
+    except Exception as e:  # nobody waits for the result, so say what happened
+        print(f"Post {post.post.post_id}: research failed: {type(e).__name__}: {str(e)[:300]}")
+        ledger.record(post.post.post_id, "error", error=f"{type(e).__name__}: {e}"[:500])
+
 
 def main(
     num_posts: int = 10,
@@ -157,6 +176,7 @@ def main(
     daily_usd: float = 0.0,
     hourly_usd: float = 0.0,
     observe: bool = False,
+    background: ThreadPoolExecutor | None = None,
 ):
     """
     Get up to `num_posts` recent posts eligible for notes and write notes for them.
@@ -166,7 +186,10 @@ def main(
     `daily_usd` caps xAI spend over the last 24h across runs (0 = no limit).
     `hourly_usd` caps xAI spend over the last hour, so frequent runs spread the daily budget over the
     day instead of using it up in a few hours (0 = no limit).
+    `background` runs the research and returns at once; posts in progress stay out of later passes until done.
     """
+    for pid in [k for k, f in _RUNNING.items() if f.done()]:
+        del _RUNNING[pid]
     test_target = int(os.getenv("TEST_NOTE_TARGET") or 0)
     remaining_target = None
     usd0, calls0 = USAGE["usd"], USAGE["calls"]  # one process may run several passes (--loop-minutes)
@@ -312,6 +335,9 @@ def main(
         print(f"  {len(picks)} picks (growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views; seen under {pick_max:g} min ago) "
               f"and {len(fills)} fresh posts with a request, of {len(ranked)} under {max_age:g}h")
         ranked = picks + fills
+    ranked = [t for t in ranked if str(t[0].post.post_id) not in _RUNNING]
+    if background:
+        num_posts = min(num_posts, max(0, concurrency - len(_RUNNING)))  # the rest is ranked again in the next pass
     eligible_posts = [p for p, _, _ in ranked[:num_posts]]
     if skipped:
         print(f"  Skipping {len(skipped)} posts already handled (see data/ledger.jsonl)")
@@ -326,11 +352,11 @@ def main(
             pause = "waiting for more or stronger posts: " + why
     if pause:
         print(f"Not researching this run: {pause}.")
-        ledger.record("-", "run_summary", processed=0, reason=pause, test_mode=test_mode)
+        ledger.record("-", "run_summary", processed=0, reason=pause, test_mode=test_mode, **_spend_since_last_summary())
         return
     if len(eligible_posts) == 0:
         print("No posts to process.")
-        ledger.record("-", "run_summary", processed=0, test_mode=test_mode)
+        ledger.record("-", "run_summary", processed=0, test_mode=test_mode, **_spend_since_last_summary())
         return
 
     submitted_before = ledger.submitted_last_24h(test_mode=test_mode)
@@ -346,6 +372,10 @@ def main(
             state["reserved"] += 1
             return True
 
+    def room_left() -> bool:
+        """Checked again just before a note is sent: notes researched side by side must not pass the cap together."""
+        return not daily_cap or dry_run or ledger.submitted_last_24h(test_mode=test_mode) < daily_cap
+
     def run_one(post: PostWithContext) -> None:
         with lock:
             if remaining_target is not None and state["reserved"] >= remaining_target:
@@ -359,9 +389,16 @@ def main(
             state["started"] += 1
         if _worker(
             post, dry_run, test_mode,
-            submit_guard=reserve_submission if remaining_target is not None else None,
+            submit_guard=reserve_submission if remaining_target is not None else room_left,
         ) == "search_down":
             state["search_down"] = True  # stop starting posts: without search they would all be refused
+
+    if background:
+        for post in eligible_posts:
+            _RUNNING[str(post.post.post_id)] = background.submit(_guarded, run_one, post)
+        ledger.record("-", "run_summary", processed=len(eligible_posts), dry_run=dry_run, test_mode=test_mode, **_spend_since_last_summary())
+        print(f"Started research on {len(eligible_posts)} posts; {len(_RUNNING)} in progress.")
+        return
 
     if concurrency > 1:
         with ThreadPoolExecutor(max_workers=concurrency) as executor:
@@ -375,7 +412,7 @@ def main(
     submitted = ledger.submitted_last_24h(test_mode=test_mode) - submitted_before
     ledger.record(
         "-", "run_summary", processed=state["started"], not_started=stopped, submitted=submitted,
-        llm_calls=USAGE["calls"] - calls0, llm_usd=round(USAGE["usd"] - usd0, 4), dry_run=dry_run, test_mode=test_mode,
+        **_spend_since_last_summary(), dry_run=dry_run, test_mode=test_mode,
     )
     print(
         f"Done. Researched {state['started']} posts, submitted {submitted} notes. "
@@ -414,6 +451,7 @@ if __name__ == "__main__":
     _check_setup()
     end = time.monotonic() + args.loop_minutes * 60
     first = True
+    background = ThreadPoolExecutor(max_workers=max(1, args.concurrency)) if args.loop_minutes > 0 else None
     while True:
         started = time.monotonic()
         try:
@@ -428,6 +466,7 @@ if __name__ == "__main__":
                 daily_usd=args.daily_usd,
                 hourly_usd=args.hourly_usd,
                 observe=args.observe,
+                background=background,
             )
         except SystemExit as e:  # a later pass that cannot read the feed waits for the next one
             if first or args.loop_minutes <= 0:
@@ -440,3 +479,7 @@ if __name__ == "__main__":
         if time.monotonic() + args.interval > end:
             break
         time.sleep(max(0.0, args.interval - (time.monotonic() - started)))
+    if background:
+        background.shutdown(wait=True)  # let notes in progress finish, then write down what they cost
+        ledger.record("-", "run_summary", processed=0, reason="end of the loop", test_mode=os.getenv("TEST_MODE", "true").strip().lower() != "false",
+                      **_spend_since_last_summary())

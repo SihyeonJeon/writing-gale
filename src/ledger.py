@@ -22,31 +22,72 @@ _lock = threading.Lock()
 FINAL_DECISIONS = {"prefilter_skip", "evaluator_skip", "critic_skip", "submitted", "duplicate", "post_full", "NO NOTE NEEDED", "NOT ENOUGH EVIDENCE", "gate_failed", "dry_run"}
 
 
+# The ledger grows by about 100 MB a week and a pass asks it a dozen questions. Records are kept in memory and only lines
+# added since the last question are read. Research traces, which no question here needs, are left on disk.
+_read_lock = threading.Lock()
+_cache: Dict[str, Any] = {"path": None, "inode": None, "offset": 0, "records": [], "times": []}
+
+
+def _parse(line: bytes) -> tuple | None:
+    try:
+        rec = json.loads(line)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(rec, dict):
+        return None
+    rec.pop("validation_trace", None)
+    try:
+        t = datetime.fromisoformat(rec["ts"]).timestamp()
+    except (KeyError, ValueError, TypeError):
+        t = None
+    return rec, t
+
+
+def _load() -> tuple:
+    """(records, their times) of the whole ledger, in file order."""
+    path = ledger_path()
+    if not path.exists():
+        return [], []
+    with _read_lock:
+        stat = path.stat()
+        if (_cache["path"], _cache["inode"]) != (str(path), stat.st_ino) or stat.st_size < _cache["offset"]:
+            _cache.update(path=str(path), inode=stat.st_ino, offset=0, records=[], times=[])
+        tail = b""
+        if stat.st_size > _cache["offset"]:
+            with path.open("rb") as f:
+                f.seek(_cache["offset"])
+                for line in f:
+                    if not line.endswith(b"\n"):  # still being written, or a file without a last line break
+                        tail = line
+                        break
+                    _cache["offset"] += len(line)
+                    if got := _parse(line):
+                        _cache["records"].append(got[0])
+                        _cache["times"].append(got[1])
+        records, times = list(_cache["records"]), list(_cache["times"])
+    if tail and (got := _parse(tail)):
+        records.append(got[0])
+        times.append(got[1])
+    return records, times
+
+
 def ledger_path() -> Path:
     return Path(os.getenv("LEDGER_PATH", Path(__file__).resolve().parent.parent / "data" / "ledger.jsonl"))
 
 
 def handled_post_ids(include_dry_run: bool = False) -> Set[str]:
-    path = ledger_path()
-    if not path.exists():
-        return set()
     done: Set[str] = set()
-    with path.open() as f:
-        for line in f:
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
+    for rec in _load()[0]:
+        decision = rec.get("decision")
+        if decision == "dry_run" and not include_dry_run:
+            continue
+        if decision == "evaluator_skip" and rec.get("test_mode", True):
+            score = re.search(r"scored this note (-?\d+(?:\.\d+)?)", rec.get("error", ""))
+            minimum = max(-1.9, min(0.0, float(os.getenv("TEST_CLAIM_MIN_SCORE") or 0)))
+            if score and minimum < 0 and float(score[1]) >= minimum:
                 continue
-            decision = rec.get("decision")
-            if decision == "dry_run" and not include_dry_run:
-                continue
-            if decision == "evaluator_skip" and rec.get("test_mode", True):
-                score = re.search(r"scored this note (-?\d+(?:\.\d+)?)", rec.get("error", ""))
-                minimum = max(-1.9, min(0.0, float(os.getenv("TEST_CLAIM_MIN_SCORE") or 0)))
-                if score and minimum < 0 and float(score[1]) >= minimum:
-                    continue
-            if decision in FINAL_DECISIONS:
-                done.add(str(rec.get("post_id")))
+        if decision in FINAL_DECISIONS:
+            done.add(str(rec.get("post_id")))
     return done
 
 
@@ -64,20 +105,8 @@ def record(post_id: str, decision: str, **fields: Any) -> None:
 
 
 def records_since(hours: float = 24) -> List[Dict[str, Any]]:
-    path = ledger_path()
-    if not path.exists():
-        return []
-    since = datetime.now(timezone.utc) - timedelta(hours=hours)
-    out = []
-    with path.open() as f:
-        for line in f:
-            try:
-                rec = json.loads(line)
-                if datetime.fromisoformat(rec["ts"]) >= since:
-                    out.append(rec)
-            except (json.JSONDecodeError, KeyError, ValueError):
-                continue
-    return out
+    since = datetime.now(timezone.utc).timestamp() - hours * 3600
+    return [rec for rec, t in zip(*_load()) if t is not None and t >= since]
 
 
 def submitted_last_24h(test_mode: bool) -> int:
@@ -163,30 +192,9 @@ def latest_feed_observations(now: datetime | None = None) -> Dict[str, Dict[str,
 
 
 def seen_post_ids() -> Set[str]:
-    path = ledger_path()
-    if not path.exists():
-        return set()
-    out: Set[str] = set()
-    with path.open() as f:
-        for line in f:
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if rec.get("decision") == "seen":
-                out.add(str(rec.get("post_id")))
-    return out
+    return {str(rec.get("post_id")) for rec in _load()[0] if rec.get("decision") == "seen"}
 
 
 def all_records() -> List[Dict[str, Any]]:
-    path = ledger_path()
-    if not path.exists():
-        return []
-    out = []
-    with path.open() as f:
-        for line in f:
-            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-    return out
+    """Every record, without the research traces (read the file itself for those)."""
+    return _load()[0]
