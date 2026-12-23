@@ -23,6 +23,7 @@ jobs:
           path: data
           key: writer-data-none
           restore-keys: writer-data-
+      - run: uv run --no-project python -u tools/check_week.py data/outcomes.json
       - run: uv run python -u tools/check_costs.py data/ledger.jsonl data/outcomes.json "$DAYS"
         env:
           DAYS: ${{ inputs.days }}
