@@ -199,3 +199,43 @@ for per in (20, 25):
     cut = np.sort(o4[5])[::-1][per * len(order)]; over = o4[5] > cut
     print(f"  line for {per} a day: with a request at 5 min {(over & asked).sum()} posts, Helpful-noted {y[over & asked].mean():.1%}; without {(over & ~asked).sum()}, {y[over & ~asked].mean():.1%}")
     play([(ts(first[p]) + 300, p) for p, v in zip(P, over & asked) if v] + [(t, p) for p, v in zip(P, over & asked) if not v and (t := rule_now(p))], f"line for {per} a day, only with a request, then the live rule")
+
+print("\n== do bursts of one subject and the author's record add to it?")
+import re
+t0 = {p: ts(first[p]) for p in first}
+seq = sorted(first, key=t0.get); T_ = np.array([t0[p] for p in seq])
+topics = {p: set(first[p].get("topics") or []) for p in first}
+freq = Counter(t for p in first for t in topics[p]); rare = {p: {t for t in topics[p] if freq[t] <= .03 * len(first)} for p in first}
+links = {p: {u for u in (first[p].get("urls") or []) + (first[p].get("suggested_urls") or []) if u and "/status/" not in u} for p in first}
+who_ = {p: first[p].get("author_id") for p in first}
+def before(p, hours):
+    lo, hi = np.searchsorted(T_, t0[p] - hours * 3600), np.searchsorted(T_, t0[p] + 300)
+    return [o for o in seq[lo:hi] if o != p]
+def extra(p):
+    d1, d14 = before(p, 24), before(p, 24 * 14)
+    same = [o for o in d1 if rare[o] & rare[p]]; h6 = [o for o in same if t0[p] - t0[o] < 21600]
+    old = [o for o in d14 if who_[o] == who_[p] and who_[p]]
+    old_h = [o for o in old if o in helpful and t0[p] - t0[o] > 2 * 86400]  # a rating takes time to be public
+    req = lambda o: 2 ** float(first[o].get("demand") or 0) - 1
+    return [math.log2(1 + len(same)), math.log2(1 + len(h6)), math.log2(1 + sum(req(o) for o in same)), len(h6) / max(1, len(same) / 4) if same else 0, float(any(links[o] & links[p] for o in d1)),
+            math.log2(1 + len(old)), float(bool(old_h)), math.log2(1 + sum(req(o) for o in old))]
+EN = ["same-subject posts, 24h", "same-subject posts, 6h", "requests on them", "subject speeding up", "shares a link", "author's earlier posts in our feed", "author had a Helpful-noted post 2+ days ago", "requests on the author's earlier posts"]
+E_ = np.array([extra(p) for p in P], float)
+for i, k in enumerate(EN):
+    on = E_[:, i] > 0; print(f"  {k}: any {on.sum()} posts, Helpful-noted {y[on].mean() if on.any() else 0:.1%}, none {y[~on].mean():.1%}; AUC {roc_auc_score(y, E_[:, i]):.3f}")
+def held(Z):
+    o = np.zeros(len(P))
+    for d in order: o[day == d] = fit(Z[day != d], y[day != d]).predict_proba(Z[day == d])[:, 1]
+    return o
+def forward(Z):
+    o = np.full(len(P), np.nan)
+    for d in order[len(order) // 2:]: o[day == d] = fit(Z[day < d], y[day < d]).predict_proba(Z[day == d])[:, 1]
+    m = ~np.isnan(o); return roc_auc_score(y[m], o[m])
+req0 = np.array([x_at(p, 0) for p in P], float)
+sets = {"four signals at 5 min": XT[5], "+ subject": np.hstack([XT[5], E_[:, :5]]), "+ author": np.hstack([XT[5], E_[:, 5:]]), "+ both": np.hstack([XT[5], E_]), "at first sight": req0, "at first sight + both": np.hstack([req0, E_])}
+base_ = held(XT[5])
+for k, Z in sets.items():
+    o = held(Z); diff = [roc_auc_score(y[i], o[i]) - roc_auc_score(y[i], base_[i]) for i in (rng.integers(0, len(P), len(P)) for _ in range(300)) if y[i].any()]
+    top_ = y[np.argsort(-o)[: 20 * len(order)]].mean()
+    print(f"  {k}: AUC {roc_auc_score(y, o):.3f}, against the four signals {np.mean(diff):+.3f} (95% {np.percentile(diff, 2.5):+.3f} to {np.percentile(diff, 97.5):+.3f}); earlier days only {forward(Z):.3f}; best 20 a day {top_:.1%}")
+
