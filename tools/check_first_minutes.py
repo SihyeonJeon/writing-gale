@@ -1,0 +1,121 @@
+"""Can the first minutes of a post in our feed tell which posts will carry a Helpful note, and where do our own minutes go?
+
+Aggregates only.   uv run --with scikit-learn --with numpy tools/check_first_minutes.py data/ledger.jsonl <writer id to profile>
+"""
+import csv, io, json, math, sys, tempfile, urllib.request, zipfile
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+csv.field_size_limit(10**9)
+who = sys.argv[2]
+BASE = "https://ton.twimg.com/birdwatch-public-data/{d:%Y/%m/%d}/{kind}/{kind}-{i:05d}.zip"
+ts = lambda r: datetime.fromisoformat(r["ts"]).timestamp()
+lg = lambda v: math.log10(1 + max(0.0, float(v or 0)))
+made = lambda p: ((int(p) >> 22) + 1288834974657) / 1000
+
+
+def files(kind):
+    for back in range(6):
+        d, out = datetime.now(timezone.utc) - timedelta(days=back), []
+        while True:
+            path = tempfile.mktemp(suffix=".zip")
+            try:
+                urllib.request.urlretrieve(BASE.format(d=d, kind=kind, i=len(out)), path)
+            except Exception:
+                break
+            out.append(path)
+        if out:
+            return out
+    raise SystemExit("no " + kind)
+
+
+pool = ThreadPoolExecutor(3); F = {k: pool.submit(files, k) for k in ("notes", "noteStatusHistory", "batSignals")}
+def rows(kind):
+    for p in F[kind].result():
+        with zipfile.ZipFile(p) as z:
+            for n in z.namelist():
+                with z.open(n) as f:
+                    yield from csv.DictReader(io.TextIOWrapper(f, "utf-8", newline=""), delimiter="\t")
+
+
+first, snaps, done, passes = {}, defaultdict(list), [], []
+for line in open(sys.argv[1]):
+    try:
+        r = json.loads(line)
+    except json.JSONDecodeError:
+        continue
+    d = r.get("decision")
+    if d in ("seen", "feed_observed"):
+        if d == "seen": first.setdefault(r["post_id"], r)
+        if r["post_id"] in first and ts(r) - ts(first[r["post_id"]]) < 7500: snaps[r["post_id"]].append(r)
+        passes.append(ts(r))
+    elif d == "research_completed" and r.get("test_mode") is False:
+        done.append(r)
+
+notes = [r for r in rows("notes") if r["tweetId"] in first or r["noteAuthorParticipantId"] == who]
+nid = {r["noteId"]: r for r in notes}
+helpful, theirs = set(), []
+for r in rows("noteStatusHistory"):
+    if r["noteId"] in nid:
+        n = nid[r["noteId"]]
+        if r["currentStatus"] == "CURRENTLY_RATED_HELPFUL": helpful.add(n["tweetId"])
+        if n["noteAuthorParticipantId"] == who: theirs.append((int(n["createdAtMillis"]) / 1000, n["tweetId"], r["currentStatus"]))
+last = max(int(r["createdAtMillis"]) for r in notes) / 1000
+xl = {r["tweetId"]: float(r.get("apiXlFeedEligibleAtMillis") or -1) / 1000 for r in rows("batSignals") if r["tweetId"] in {p for _, p, _ in theirs}}
+
+q = lambda v: "n=0" if not v else f"n={len(v)} p10 {np.percentile(v, 10):.1f} p25 {np.percentile(v, 25):.1f} median {np.median(v):.1f} p75 {np.percentile(v, 75):.1f} p90 {np.percentile(v, 90):.1f}"
+print("== the profiled writer")
+theirs.sort(); gap = [(t - xl[p]) / 60 for t, p, _ in theirs if xl.get(p, -1) > 0]
+print("minutes from feed entry to note:", q(gap), "| within 1/2/3/5/10 min:", [sum(0 <= g <= m for g in gap) for m in (1, 2, 3, 5, 10)], "before entry:", sum(g < 0 for g in gap))
+print("Helpful at:", sorted(round((t - xl[p]) / 60, 1) for t, p, s in theirs if s == "CURRENTLY_RATED_HELPFUL" and xl.get(p, -1) > 0))
+print("minutes between its notes in a row:", q([(b[0] - a[0]) / 60 for a, b in zip(theirs, theirs[1:])]))
+print("notes by UTC hour:", dict(sorted(Counter(datetime.fromtimestamp(t, timezone.utc).hour for t, *_ in theirs).items())))
+print("second of the minute, by tenths:", [sum(int(t % 60 // 10) == k for t, *_ in theirs) for k in range(6)])
+print("post age at note, h:", q([(t - made(p)) / 3600 for t, p, _ in theirs]))
+mine = [first[p] for _, p, _ in theirs if p in first]
+print("its posts in our feed, at first sight: requests", [round(2 ** float(r.get("demand") or 0) - 1) for r in mine], "projected views (log10)", [round(float(r.get("views_24h") or 0), 1) for r in mine],
+      "followers (log10)", [round(lg((r.get("author_public_metrics") or {}).get("followers_count")), 1) for r in mine], "media", sum(float(r.get("media") or 1) > 1 for r in mine))
+
+print("\n== our minutes: pass start to research done, first one or two of a pass")
+passes = sorted(set(passes)); by = defaultdict(list); prev = 0
+for r in sorted(done, key=ts):
+    t = ts(r); i = bisect_right(passes, t) - 1; s = passes[i] if i >= 0 else 0
+    if s > prev and t - s < 1800:
+        tr = r["validation_trace"]; inp = next((x for x in tr if x["stage"] == "input"), {})
+        kind = "video" if inp.get("video_status") else "photo" if inp.get("images") else "text"
+        by[kind].append((t - s) / 60); by[f"{kind}, {'with' if max([x.get('round', 0) for x in tr]) else 'no'} repair"].append((t - s) / 60)
+    prev = t
+for k in sorted(by): print(f"  {k}: {q(by[k])} min")
+
+print("\n== which posts carry a Helpful note, told from the first minutes in our feed (posts under 8h at first sight)")
+P = [p for p, r in first.items() if float(r.get("age_h") or 99) < 8 and ts(r) < last - 3 * 86400]
+y = np.array([p in helpful for p in P]); day = np.array([first[p]["ts"][:10] for p in P])
+print(f"{len(P)} posts, {y.sum()} with a Helpful note ({y.mean():.1%}), {len(set(day))} days")
+NAMES = ["requests", "requests gained", "projected views", "views per h now", "views speed-up", "quotes per h now", "replies per h now", "likes per h now", "followers", "views per follower", "age", "media", "lang ja", "lang en"]
+def x_at(p, T):
+    s0 = first[p]; s = [r for r in snaps[p] if ts(r) - ts(s0) <= T * 60 + 30] or [s0]; b = s[-1]; m0, m1 = s0.get("post_public_metrics") or {}, b.get("post_public_metrics") or {}
+    dt = max((ts(b) - ts(s0)) / 3600, 1e-9); age0 = max(float(s0.get("age_h") or .5), .25); req = lambda r: 2 ** float(r.get("demand") or 0) - 1
+    now = lambda k: max(0, (m1.get(k) or 0) - (m0.get(k) or 0)) / dt if len(s) > 1 else (m0.get(k) or 0) / age0
+    base = (m0.get("impression_count") or 0) / age0; fol = (s0.get("author_public_metrics") or {}).get("followers_count") or 0
+    return [math.log2(1 + req(b)), math.log2(1 + max(0, req(b) - req(s0))), float(b.get("views_24h") or 0), lg(now("impression_count")), lg(now("impression_count")) - lg(base), lg(now("quote_count")), lg(now("reply_count")),
+            lg(now("like_count")), lg(fol), lg(m1.get("impression_count")) - lg(fol), lg(b.get("age_h")), float(s0.get("media") or 1) > 1, s0.get("lang") == "ja", s0.get("lang") == "en"]
+RATE = ((15, .078), (30, .060), (60, .065), (120, .052), (240, .036))  # Helpful share of the first 50 notes of writers under the same limit, by minutes from feed entry
+rng = np.random.default_rng(0)
+for T in (0, 5, 10, 15, 30, 60, 120):
+    X = np.array([x_at(p, T) for p in P], float); oof = np.zeros(len(P))
+    for d in sorted(set(day)):
+        tr = day != d; oof[~tr] = make_pipeline(StandardScaler(), LogisticRegression(C=.1, max_iter=2000)).fit(X[tr], y[tr]).predict_proba(X[~tr])[:, 1]
+    def top(s, k):
+        pick = np.concatenate([np.where(day == d)[0][np.argsort(-s[day == d])[:k]] for d in sorted(set(day))]); return y[pick].mean(), len(pick)
+    bs = [roc_auc_score(y[i], oof[i]) for i in (rng.integers(0, len(P), len(P)) for _ in range(200)) if y[i].any()]
+    a, n = top(oof, 10); b, _ = top(oof, 20); c, _ = top(X[:, 0] + .01 * X[:, 2], 10)
+    print(f"  after {T:>3} min: all signals AUC {roc_auc_score(y, oof):.3f} (95% {np.percentile(bs, 2.5):.3f}-{np.percentile(bs, 97.5):.3f}); best 10 a day {a:.1%}, best 20 {b:.1%} (n={n}); requests alone, best 10 {c:.1%}")
+    if T in (0, 10, 30): print("      each signal alone:", ", ".join(f"{k} {roc_auc_score(y, X[:, i]):.2f}" for i, k in enumerate(NAMES)))
+print("speed: Helpful share of comparable writers by minutes from entry:", RATE)

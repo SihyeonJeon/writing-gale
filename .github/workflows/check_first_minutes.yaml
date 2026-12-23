@@ -1,0 +1,28 @@
+# Aggregate analysis only: what the first minutes of a post tell.
+name: Check first minutes
+
+on:
+  workflow_dispatch:
+    inputs:
+      writer:
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  first:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Restore writer state (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: writer-data-none
+          restore-keys: writer-data-
+      - run: uv run --no-project --with scikit-learn --with numpy python -u tools/check_first_minutes.py data/ledger.jsonl "$WRITER"
+        env:
+          WRITER: ${{ inputs.writer }}
