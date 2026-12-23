@@ -43,6 +43,10 @@ def _check_setup() -> None:
         sys.exit("xurl is not installed, or its folder is not on your PATH. See step A.1 of the README.")
 
 
+# X caps how many API-written notes one post can hold; once full, no later try can succeed.
+POST_FULL = "number of AI API notes on this post has reached limit"
+
+
 def _worker(
     post_with_context: PostWithContext,
     dry_run: bool = False,
@@ -110,7 +114,7 @@ def _worker(
             except Exception as first:
                 # If the API objects to the line breaks before the links, the research is already paid
                 # for: send the same note on one line instead of losing it.
-                if "already created a note" in _xurl_error_details(first) or "\n" not in note_result.note.note_text:
+                if any(t in _xurl_error_details(first) for t in ("already created a note", POST_FULL)) or "\n" not in note_result.note.note_text:
                     raise
                 log_strings.append(f"\n*RETRYING ON ONE LINE* after: {_xurl_error_details(first)[:300]}\n")
                 note_result.note.note_text = " ".join(note_result.note.note_text.split())
@@ -127,6 +131,8 @@ def _worker(
                 f"on this post; moving on):\n{details}\n"
             )
             decision = "duplicate" if "already created a note" in details else "submit_error"
+            if POST_FULL in details:
+                decision = "post_full"
             quota = "daily limit for writing notes" in details  # X's own limit, which moves with our results
             ledger.record(post_id, "quota_reached" if quota else decision, error=details[:2000], note_text=note_text, misleading_tags=tags, test_mode=test_mode)
             if quota:

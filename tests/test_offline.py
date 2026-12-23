@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -514,6 +515,25 @@ class SubmissionReservation(unittest.TestCase):
              patch("main.ledger.record"), patch("main.submit_note") as submit:
             main._worker(post, test_mode=True, submit_guard=lambda: False)
         submit.assert_not_called()
+
+
+class PostFull(unittest.TestCase):
+    def test_full_post_is_tried_once_and_never_researched_again(self):
+        import main
+
+        self.assertIn("post_full", ledger.FINAL_DECISIONS)
+        from data_models import NoteResult, ProposedMisleadingNote
+
+        post = _post("The official record gives another date.")
+        result = NoteResult(post=post, note=ProposedMisleadingNote(
+            post_id=post.post.post_id, note_text="Another date.\n\nhttps://example.org/record", misleading_tags=[]))
+        with patch("main.prefilter_reason", return_value=None), \
+             patch("main.research_post_and_write_note", return_value=result), \
+             patch("main._xurl_error_details", return_value="Failed to create a note. The " + main.POST_FULL + "."), \
+             patch("main.ledger.record") as record, patch("main.submit_note", side_effect=RuntimeError) as submit:
+            main._worker(post, test_mode=False)
+        self.assertEqual(submit.call_count, 1)
+        self.assertEqual(record.call_args.args[:2], (post.post.post_id, "post_full"))
 
 
 class SourceSites(unittest.TestCase):
