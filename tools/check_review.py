@@ -42,7 +42,10 @@ def rows(kind):
             return
 
 
-notes = {r["noteId"]: r for r in rows("notes") if r["noteAuthorParticipantId"] in writers and r["createdAtMillis"] >= "1793491200000"
+# The evaluator answers only for posts of the last few days, so that comparison takes every writer's recent notes.
+recent = len(sys.argv) > 4 and sys.argv[4] == "evaluator"
+start = str(int((time.time() - 6 * 86400) * 1000)) if recent else "1793491200000"
+notes = {r["noteId"]: r for r in rows("notes") if (recent or r["noteAuthorParticipantId"] in writers) and r["createdAtMillis"] >= start
          and r["classification"] == "MISINFORMED_OR_POTENTIALLY_MISLEADING"}
 status = {r["noteId"]: r["currentStatus"] for r in rows("noteStatusHistory") if r["noteId"] in notes}
 H, NH = "CURRENTLY_RATED_HELPFUL", "CURRENTLY_RATED_NOT_HELPFUL"
@@ -57,19 +60,25 @@ for s in (H, NH):
 if len(sys.argv) > 4 and sys.argv[4] == "evaluator":
     # X's own evaluator, the score the writer sees before submitting. No model call and no post lookup.
     from cnapi.evaluate_note import claim_opinion_score
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    sample = sorted((n for n in notes if status.get(n) in (H, NH)), key=lambda n: -int(notes[n]["tweetId"]))[:3000]
+    print(f"settled notes of the last 6 days: {Counter(status[n] for n in sample)}", flush=True)
+    with ThreadPoolExecutor(max_workers=12) as ex:
         got = list(ex.map(lambda n: claim_opinion_score(html.unescape(notes[n]["summary"]), notes[n]["tweetId"]), sample))
     res = [(status[n] == H, x, notes[n]["noteAuthorParticipantId"]) for n, x in zip(sample, got) if x is not None]
+    kept = [n for n, x in zip(sample, got) if x is not None]
     h, nh = sorted(x for a, x, _ in res if a), sorted(x for a, x, _ in res if not a)
     print(f"scored {len(res)} of {len(sample)}: Helpful {len(h)}, Not Helpful {len(nh)}")
     if not h or not nh: raise SystemExit("no scores to compare")
     auc = lambda a, b: sum((x > y) + (x == y) / 2 for x in a for y in b) / (len(a) * len(b))
     boot = sorted(auc(random.choices(h, k=len(h)), random.choices(nh, k=len(nh))) for _ in range(300))
     print(f"chance a Helpful note outscores a Not Helpful one: {auc(h, nh):.3f} (95% {boot[7]:.3f}-{boot[292]:.3f})")
+    print(f"scored notes by the listed AI writers: {sum(w in writers for *_, w in res)}")
     pairs = [(x > y) + (x == y) / 2 for a, x, w in res if a for b, y, v in res if not b and v == w]
     print(f"same, within one writer: {sum(pairs) / max(1, len(pairs)):.3f} ({len(pairs)} pairs)")
     for q in (.1, .25, .5, .75, .9): print(f"  {int(q * 100)}th percentile: Helpful {h[int(q * len(h))]:.2f} | Not Helpful {nh[int(q * len(nh))]:.2f}")
     for t in (-2.5, -2, -1.5, -1, -.5, 0, .5): print(f"  dropping below {t}: loses {100 * sum(x < t for x in h) / len(h):.0f}% of Helpful, {100 * sum(x < t for x in nh) / len(nh):.0f}% of Not Helpful")
+    same = [(x > y) + (x == y) / 2 for (a, x, _), n in zip(res, kept) if a for (b, y, _), m in zip(res, kept) if not b and notes[n]["tweetId"] == notes[m]["tweetId"]]
+    print(f"same, on one post: {sum(same) / max(1, len(same)):.3f} ({len(same)} pairs)")
     raise SystemExit(0)
 
 posts = {}
