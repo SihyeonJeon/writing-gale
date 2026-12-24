@@ -1,0 +1,51 @@
+# Aggregate analysis only: how much note evidence was never compared with its page.
+name: Check unread evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      posts:
+        description: Post ids whose research record is returned encrypted
+        default: ''
+      cert:
+        description: Certificate (base64) to encrypt those records for
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  unread:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Restore writer state (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: writer-data-none
+          restore-keys: writer-data-
+      - name: Install xurl
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/xdevplatform/xurl/main/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Log in to xurl with OAuth 1.0a
+        run: xurl auth oauth1 --consumer-key "$X_API_KEY" --consumer-secret "$X_API_KEY_SECRET" --access-token "$X_ACCESS_TOKEN" --token-secret "$X_ACCESS_TOKEN_SECRET" > /dev/null
+        env:
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_KEY_SECRET: ${{ secrets.X_API_KEY_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+      - run: uv run python -u tools/check_unread_evidence.py data/ledger.jsonl "$RUNNER_TEMP/records.json" $POSTS
+        env:
+          POSTS: ${{ inputs.posts }}
+      - if: inputs.cert != ''
+        run: |
+          echo "$CERT" | base64 -d > "$RUNNER_TEMP/cert.pem"
+          echo BEGIN_RECORDS
+          gzip -c "$RUNNER_TEMP/records.json" | openssl smime -encrypt -binary -aes256 -outform DER "$RUNNER_TEMP/cert.pem" | base64 -w 200
+          echo END_RECORDS
+        env:
+          CERT: ${{ inputs.cert }}
