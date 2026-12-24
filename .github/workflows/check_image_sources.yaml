@@ -1,0 +1,39 @@
+# Aggregate analysis only: whether pages named as a picture's source show that picture.
+name: Check image sources
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Restore writer state (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: writer-data-none
+          restore-keys: writer-data-
+      - name: Install xurl
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/xdevplatform/xurl/main/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Log in to xurl with OAuth 1.0a
+        run: xurl auth oauth1 --consumer-key "$X_API_KEY" --consumer-secret "$X_API_KEY_SECRET" --access-token "$X_ACCESS_TOKEN" --token-secret "$X_ACCESS_TOKEN_SECRET" > /dev/null
+        env:
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_KEY_SECRET: ${{ secrets.X_API_KEY_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+      - run: uv run python -u tools/check_image_sources.py data/ledger.jsonl
+        env:
+          LLM_BACKEND: qwen
+          QWEN_MODEL: google/gemma-4-31b-it
+          QWEN_BASE_URL: https://openrouter.ai/api/v1
+          QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
