@@ -45,6 +45,7 @@ def rows(kind):
 # The evaluator answers only for posts of the last few days, so that comparison takes every writer's recent notes.
 recent = len(sys.argv) > 4 and sys.argv[4] == "evaluator"
 start = str(int((time.time() - 6 * 86400) * 1000)) if recent else "1793491200000"
+if writers == {"api"}: writers = {r["participantId"] for r in rows("userEnrollment") if r["enrollmentState"].startswith("api")}
 notes = {r["noteId"]: r for r in rows("notes") if (recent or r["noteAuthorParticipantId"] in writers) and r["createdAtMillis"] >= start
          and r["classification"] == "MISINFORMED_OR_POTENTIALLY_MISLEADING"}
 status = {r["noteId"]: r["currentStatus"] for r in rows("noteStatusHistory") if r["noteId"] in notes}
@@ -155,6 +156,9 @@ if len(sys.argv) > 4 and sys.argv[4] == "relate":
     line("main point survives the note", lambda r: r["survives"]); line("about media origin", lambda r: r["media"]); line("two or more sites", lambda r: r["sites"] >= 2)
     fc = lambda r: r["kind"] == "factual_claim" and r["effect"] == "main_point_false"
     line("factual claim, main point false", fc); line("  and two or more sites", lambda r: fc(r) and r["sites"] >= 2)
+    light = lambda r: r["kind"] in ("joke_or_satire", "opinion_or_argument")
+    line("joke, satire or opinion", light); line("joke, satire or opinion, and survives", lambda r: light(r) and r["survives"]); line("joke, satire or opinion, or survives", lambda r: light(r) or r["survives"])
+    line("survives, media origin left out", lambda r: r["survives"] and not r["media"])
     for lo, hi in ((0, 2), (2, 4), (4, 8), (8, 1e9)): line(f"post age at the note {lo}-{hi if hi < 1e8 else ''}h", lambda r: lo <= r["age"] < hi)
     print("ours: " + "; ".join(f"{'Helpful' if r['H'] else 'Not Helpful'}: {r['kind']}, {r['effect']}" for r in res if r["own"]))
     raise SystemExit(0)

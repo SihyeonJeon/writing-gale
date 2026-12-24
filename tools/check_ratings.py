@@ -8,7 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 csv.field_size_limit(10**9); T0 = time.time(); own = sys.argv[1]
-BASE = "https://ton.twimg.com/birdwatch-public-data/{d:%Y/%m/%d}/{kind}/{kind}-{i:05d}.zip"
+BASE = "https://ton.twimg.com/birdwatch-public-data/{d:%Y/%m/%d}/{kind}/{file}-{i:05d}.zip"
+file_of = lambda kind: "ratings" if kind == "noteRatings" else kind
 START = datetime(2026, 12, 11, tzinfo=timezone.utc).timestamp() * 1000
 H, NH = "CURRENTLY_RATED_HELPFUL", "CURRENTLY_RATED_NOT_HELPFUL"
 day = lambda ms: datetime.fromtimestamp(int(ms) / 1000, timezone.utc).strftime("%m-%d")
@@ -17,14 +18,14 @@ day = lambda ms: datetime.fromtimestamp(int(ms) / 1000, timezone.utc).strftime("
 def first_day(kind):
     for back in range(6):
         d = datetime.now(timezone.utc) - timedelta(days=back)
-        try: urllib.request.urlopen(urllib.request.Request(BASE.format(d=d, kind=kind, i=0), method="HEAD")); return d
+        try: urllib.request.urlopen(urllib.request.Request(BASE.format(d=d, kind=kind, file=file_of(kind), i=0), method="HEAD")); return d
         except Exception: continue
     raise SystemExit("no " + kind)
 
 
 def fetch(kind, d, i):
     path = tempfile.mktemp(suffix=".zip")
-    try: urllib.request.urlretrieve(BASE.format(d=d, kind=kind, i=i), path); return path
+    try: urllib.request.urlretrieve(BASE.format(d=d, kind=kind, file=file_of(kind), i=i), path); return path
     except Exception: return None
 
 
