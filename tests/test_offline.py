@@ -636,6 +636,18 @@ class PostFull(unittest.TestCase):
         self.assertEqual(record.call_args.args[:2], (post.post.post_id, "post_full"))
 
 
+class UnreadableAnswer(unittest.TestCase):
+    def test_an_empty_answer_is_asked_again_once(self):
+        from agent import backend
+
+        chat = MagicMock(side_effect=[{"content": ""}, {"content": '{"a": 1}'}])
+        self.assertEqual(backend.search_json_response("p", {}, search=False, chat=chat)["a"], 1)
+        chat = MagicMock(side_effect=[{"content": ""}] * 3)
+        with self.assertRaises(json.JSONDecodeError):
+            backend.search_json_response("p", {}, search=False, chat=chat)
+        self.assertEqual(chat.call_count, 2)
+
+
 class SourceSites(unittest.TestCase):
     def test_post_link_and_same_site_do_not_count_as_a_second_site(self):
         from note_writer.gates import banned_url, source_sites

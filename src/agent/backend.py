@@ -70,8 +70,14 @@ def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[st
         + (findings or "The research ended without a summary.")
         + ("\n\nWhat the tools returned:\n" + returned if returned else ""), image_urls,
     )
-    msg = chat([{"role": "system", "content": ANSWER_SYSTEM}, final_user], [], schema)
-    result = _parse(msg.get("content") or "")
+    ask = [{"role": "system", "content": ANSWER_SYSTEM}, final_user]
+    msg = chat(ask, [], schema)
+    try:
+        result = _parse(msg.get("content") or "")
+    except json.JSONDecodeError:  # an empty or cut-off answer: ask once more instead of losing the research
+        hosts.append(msg.get("_host"))
+        msg = chat(ask, [], schema)
+        result = _parse(msg.get("content") or "")
     result["_cited_urls"] = list(dict.fromkeys(u for t in trace for u in t["urls"]))
     result["_tool_trace"] = [{"tool": t["tool"], "args": t["args"], "error": t["error"]} for t in trace]
     result["_tool_text"] = " ".join(t["result"] for t in trace if not t["error"])  # what the model was shown
