@@ -1,0 +1,17 @@
+# Aggregate analysis only: what raters said about our notes and about comparable ones.
+name: Check ratings
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ratings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv run --no-project python -u tools/check_ratings.py 507383C1ED7EEF03843589AF9DFFA0F72D57CC735FB8CD18EC63115EC67FC200
