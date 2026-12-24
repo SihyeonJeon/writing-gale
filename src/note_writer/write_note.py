@@ -330,7 +330,7 @@ def research_post_and_write_note(
             # Last, because it can cost a (search-free) model call: does the cited page show this image?
             img_problems, img_log = image_check.check(
                 response.get("image_source_url", ""), extract_urls(response["note_text"]),
-                reverse_image.page_urls(image_hits), reverse_image.first_image_url(post_with_context),
+                reverse_image.same_image_urls(image_hits), reverse_image.first_image_url(post_with_context),
             )
             for line in img_log:
                 print(f"  {post_with_context.post.post_id}: {line}")
@@ -385,7 +385,8 @@ def research_post_and_write_note(
         else:
             repair_input = note_prompt + "\nStart a fresh draft from the original post and checked evidence.\n" + _repair_prompt(problems) + sources
         try:
-            response = get_grok_search_json_response(repair_input, NOTE_RESPONSE_SCHEMA, search=not edit)
+            # With the post's pictures: without them a repair replaced a match read off the scoreboard with another sport.
+            response = get_grok_search_json_response(repair_input, NOTE_RESPONSE_SCHEMA, image_urls=images, search=not edit)
         except Exception as e:
             return finish(post=post_with_context, error=str(e), context_description=post_with_context_description)
         seen_urls += response.pop("_cited_urls", [])

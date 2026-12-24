@@ -145,9 +145,15 @@ def describe_for_prompt(found: Optional[Dict]) -> str:
         out += f"- Related entities: {', '.join(found['entities'])}\n"
     for p in found["pages"]:
         frames = f" [matching sampled frames: {p['matched_frame_indices']}]" if p.get("matched_frame_indices") else ""
-        out += f"- {'Same image' if p['full'] else 'Part of the image'} on: {p['url']}" + (f" ({p['title']})" if p["title"] else "") + frames + "\n"
+        out += f"- {'Same image' if p['full'] else 'Partly similar image, often a different picture,'} on: {p['url']}" + (f" ({p['title']})" if p["title"] else "") + frames + "\n"
     return out
 
 
 def page_urls(found: Optional[Dict]) -> List[str]:
     return [p["url"] for p in (found or {}).get("pages", [])]
+
+
+def same_image_urls(found: Optional[Dict]) -> List[str]:
+    """Pages the search says carry the whole image. A partial match does not vouch for a source: of four submitted
+    notes that named one as the picture's origin, three were wrong or rated Not Helpful."""
+    return [p["url"] for p in (found or {}).get("pages", []) if p["full"]]

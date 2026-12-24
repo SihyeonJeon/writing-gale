@@ -4,7 +4,7 @@ Before a media note goes out: does the page it links really carry the post's ima
 A note that says "this photo is from X" and links a page is only as good as that page. The link is
 accepted without a further look when
   - it is an official source (government, military, university, international body), or
-  - the reverse image search already listed that page as carrying the same image.
+  - the reverse image search listed that page as carrying the whole image, not just a similar part.
 That applies to one link only: the page the writer itself names as the image's source
 (`image_source_url`). Ordinary supporting sources, such as a fact-check article with its own
 thumbnail, are not compared. Otherwise the page's lead image (og:image / twitter:image) and the post's image are shown to the
@@ -52,6 +52,9 @@ def is_official(url: str) -> bool:
 
 def lead_image(url: str, timeout: float = 15.0) -> Optional[str]:
     """Address of the page's lead image, or None if the page can't be read or declares none."""
+    # YouTube serves data centres a page without its picture; the thumbnail has a fixed address.
+    if m := re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([\w-]{11})", url):
+        return f"https://i.ytimg.com/vi/{m[1]}/hqdefault.jpg"
     try:
         r = requests.get(url, timeout=timeout, headers={"User-Agent": UA, "Accept": "text/html,*/*"}, stream=True)
         if r.status_code != 200 or "html" not in r.headers.get("Content-Type", ""):

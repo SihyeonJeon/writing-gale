@@ -168,6 +168,8 @@ class ReverseImage(unittest.TestCase):
         self.assertIn("Same image on: https://a.example/orig", text)
         self.assertEqual(ri.describe_for_prompt(None), "")
         self.assertEqual(ri.page_urls(found), ["https://a.example/orig", "https://b.example/crop"])
+        self.assertEqual(ri.same_image_urls(found), ["https://a.example/orig"])  # a partial match vouches for nothing
+        self.assertIn("Partly similar image, often a different picture, on: https://b.example/crop", text)
 
     def test_no_key_no_call(self):
         from note_writer import reverse_image as ri
@@ -176,6 +178,11 @@ class ReverseImage(unittest.TestCase):
 
 
 class ImageCheck(unittest.TestCase):
+    def test_youtube_thumbnail(self):
+        from note_writer import image_check as ic
+        for u in ("https://www.youtube.com/watch?v=abcdefghijk", "https://youtu.be/abcdefghijk?t=3", "https://youtube.com/shorts/abcdefghijk"):
+            self.assertEqual(ic.lead_image(u), "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg")
+
     def test_which_links_need_a_look(self):
         from note_writer import image_check as ic
         self.assertTrue(ic.is_official("https://www.army.mil/article/1"))
