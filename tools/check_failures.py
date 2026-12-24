@@ -26,7 +26,7 @@ while True:
     out = subprocess.run(["xurl", "/2/notes/search/notes_written?test_mode=false&max_results=100&note.fields=id,info,status" + (f"&pagination_token={token}" if token else "")], capture_output=True, text=True).stdout
     try: d = json.loads(out[: out.rfind("}") + 1])
     except json.JSONDecodeError: print("status call failed"); break
-    if "data" not in d: print("status call:", d.get("status"), d.get("title")); break
+    if "data" not in d: print("status call:", json.dumps(d)[:300]); break
     live.update({n["id"]: n["status"] for n in d["data"]}); token = (d.get("meta") or {}).get("next_token", "")
     if not token: break
 print(f"== all live notes: {len(live)}", dict(Counter(live.values())))
@@ -42,6 +42,7 @@ for r in sent:
 
 def clean(e):
     e = re.split(r"\| last note|last note:", str(e or ""))[0]
+    if m := re.search(r'"detail": *"((?:[^"\\]|\\.)*)"', e): return re.sub(r"\d{6,}", "N", m[1])  # X's own words
     e = re.sub(r"https?://\S+", "URL", e); e = re.sub(r"['\"“‘「][^'\"”’」]{12,}['\"”’」]", "'…'", e); e = re.sub(r"\[[^\]]{8,}\]", "[…]", e)
     return re.sub(r"\d{6,}", "N", re.sub(r"\s+", " ", e))
 GATES = (("quote absent", "evidence quote is absent"), ("quote missing", "missing supporting source quote"), ("no evidence", "evidence ledger is empty"), ("one site", "rests on one site"), ("names/numbers", "names/numbers in the note"), ("evaluator", "ClaimOpinion"), ("no tags", "no misleading_tags"), ("too long", "character"))
@@ -52,4 +53,8 @@ for d, v in bad.items():
         e = clean(r.get("error"))
         k = ", ".join(sorted({n for n, s in GATES if s in e})) or "other: " + e[14:70] if d in ("gate_failed", "evaluator_skip") else e[:150]
         c[k] += 1; days[k].add(day(r))
+    if d == "submit_error":
+        posts = defaultdict(list)
+        for r in v: posts[r["post_id"]].append(r)
+        print("   tries per post:", sorted((len(x) for x in posts.values()), reverse=True), "| last word on those posts:", dict(Counter(final[p] for p in posts)))
     for k, n in c.most_common(14): print(f"   {n:>3} [{min(days[k])}..{max(days[k])}] {k}")
