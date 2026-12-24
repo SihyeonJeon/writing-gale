@@ -164,6 +164,59 @@ if len(sys.argv) > 4 and sys.argv[4] == "relate":
     raise SystemExit(0)
 
 
+GROUND = {"type": "object", "additionalProperties": False, "required": ["statements"], "properties": {"statements": {"type": "array", "items": {
+    "type": "object", "additionalProperties": False, "required": ["statement", "corrects_post", "page", "found", "quote"], "properties": {
+        "statement": {"type": "string"}, "corrects_post": {"type": "boolean"}, "page": {"type": "integer"},
+        "found": {"type": "string", "enum": ["states_it", "partly", "not_there", "says_otherwise"]}, "quote": {"type": "string"}}}}}}
+GROUND_PROMPT = """Below are a note about a post and the text of the pages it links. List each factual statement in the note. For each:
+- corrects_post: is this the statement that corrects the post, rather than a side fact?
+- page: number of the page that bears on it most (0 if none)
+- found: does that page state it, state part of it, not contain it, or say otherwise?
+- quote: the exact words from the page, in its language (empty if none)
+
+Post:
+{post}
+
+Note:
+{note}
+
+{pages}"""
+
+
+def ground(n):
+    """Which of the note's statements its own pages state. The status is not shown to the model."""
+    from note_writer.support import UNREADABLE_HOSTS, page_text, source_excerpt
+    from note_writer.gates import _host
+    p, r = posts.get(notes[n]["tweetId"]), notes[n]
+    if not p: return None
+    text = html.unescape(r["summary"]); urls = extract_urls(text)[:4]
+    try:
+        pages = [(u, "" if _host(u) in UNREADABLE_HOSTS else page_text(u) or "") for u in urls]
+        base = {"H": status[n] == H, "own": r["noteAuthorParticipantId"] == own, "sites": len(source_sites(text, r["tweetId"])), "urls": len(urls),
+                "read": sum(len(t) >= 500 for _, t in pages), "social": sum(_host(u) in UNREADABLE_HOSTS for u in urls)}
+        shown = "\n\n".join(f"Page {i + 1} {u}:\n" + (source_excerpt(t, text, 9000) if t else "(could not be opened)") for i, (u, t) in enumerate(pages))
+        v = backend.search_json_response(GROUND_PROMPT.format(post=write_note._get_post_with_context_description_for_prompt(p), note=text, pages=shown), GROUND, search=False)["statements"]
+        core = [s for s in v if s["corrects_post"]] or v
+        return {**base, "none": all(s["found"] == "not_there" for s in core), "some": any(s["found"] == "not_there" for s in core),
+                "any": any(s["found"] == "not_there" for s in v), "against": any(s["found"] == "says_otherwise" for s in v)}
+    except Exception as e:
+        return {"error": type(e).__name__}
+
+
+if len(sys.argv) > 4 and sys.argv[4] == "ground":
+    with ThreadPoolExecutor(max_workers=40) as ex: res = [r for r in ex.map(ground, sample) if r]
+    bad = Counter(r["error"] for r in res if "error" in r); res = [r for r in res if "error" not in r]
+    print(f"checked {len(res)}, errors {dict(bad)}, ${backend.usd():.2f}")
+    def show(title, keep):
+        h, nh = [r for r in res if r["H"] and keep(r)], [r for r in res if not r["H"] and keep(r)]
+        print(f"== {title}: Helpful {len(h)}, Not Helpful {len(nh)}")
+        for name, f in (("no page could be read", lambda r: r["read"] == 0), ("a page could not be read", lambda r: r["read"] < r["urls"]), ("cites a social or video site", lambda r: r["social"] > 0),
+                        ("no correcting statement on its pages", lambda r: r["none"]), ("a correcting statement missing", lambda r: r["some"]), ("any statement missing", lambda r: r["any"]), ("a page says otherwise", lambda r: r["against"])):
+            print(f"  {name:38} Helpful {ci(sum(map(f, h)), len(h))} | Not Helpful {ci(sum(map(f, nh)), len(nh))}")
+    show("all", lambda r: True); show("every page read", lambda r: r["read"] == r["urls"] > 0); show("two or more sites", lambda r: r["sites"] >= 2); show("two or more sites, every page read", lambda r: r["sites"] >= 2 and r["read"] == r["urls"])
+    raise SystemExit(0)
+
+
 def review(n):
     r = notes[n]; p = posts.get(r["tweetId"])
     if not p:
