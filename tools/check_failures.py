@@ -29,6 +29,12 @@ while True:
     if "data" not in d: print("status call:", json.dumps(d)[:300]); break
     live.update({n["id"]: n["status"] for n in d["data"]}); token = (d.get("meta") or {}).get("next_token", "")
     if not token: break
+if not live:  # X did not answer: the statuses the writer saved last
+    import os
+    try:
+        live = {str(n["id"]): str(n.get("status")) for n in json.load(open("data/outcomes.json")) if n.get("test_mode") is False}
+        print("statuses saved by the writer, file time", datetime.fromtimestamp(os.path.getmtime("data/outcomes.json"), KST).strftime("%m-%d %H:%M KST"))
+    except (OSError, ValueError) as e: print("no saved statuses:", type(e).__name__)
 print(f"== all live notes: {len(live)}", dict(Counter(live.values())))
 by = defaultdict(Counter)
 for r in sent: by[day(r)][live.get(str(r.get("note_id")), "not listed")] += 1
