@@ -45,7 +45,7 @@ with ThreadPoolExecutor(3) as ex:
     api = {r["participantId"] for r in A.result()[0]}; notes = {r["noteId"]: r for r in B.result()[0]}; st = {r["noteId"]: r["currentStatus"] for r in C.result()[0]}
 end = max(int(r["createdAtMillis"]) for r in notes.values()) / 1000
 want2 = tempfile.mktemp(); open(want2, "w").write("\n".join(notes))
-R, _ = load("noteRatings", "NR==FNR{w[$1]=1;next} FNR==1||($1 in w)", want2, 8)
+R, _ = load("noteRatings", "NR==FNR{w[$1]=1;next} FNR==1||($1 in w)", want2, 12)
 VAL = {"HELPFUL": 1, "SOMEWHAT_HELPFUL": .5, "NOT_HELPFUL": 0}; by, on = defaultdict(list), defaultdict(list)
 for r in R:
     if r["helpfulnessLevel"] in VAL: by[r["noteId"]].append(VAL[r["helpfulnessLevel"]])
@@ -60,7 +60,7 @@ def show(name, ps):
     if not n: print(f"  {name:38} 0"); return
     m = {p: [i for i in on[p] if notes[i]["classification"] == MIS] for p in ps}
     v = [sum(x) / len(x) for p in ps if (x := [sum(by[i]) / len(by[i]) for i in m[p] if len(by[i]) >= 5])]
-    b = sorted(sum(rnd.choices(v, k=len(v))) / len(v) for _ in range(500)) if v else [0] * 500; pc = lambda f: f"{100 * sum(map(f, ps)) / n:4.1f}%"
+    b = sorted(sum(rnd.choices(v, k=len(v))) / len(v) for _ in range(500)) if v else [0] * 500; pc = lambda f: f"{100 * sum(bool(f(p)) for p in ps) / n:4.1f}%"
     print(f"  {name:38} {n:5} ({n / days:5.1f}/day) | someone wrote {pc(lambda p: m[p])} | Helpful {pc(lambda p: any(st.get(i) == H for i in m[p]))} | Not Helpful {pc(lambda p: any(st.get(i) == NH for i in m[p]))}"
           f" | none-needed note {pc(lambda p: any(notes[i]['classification'] != MIS for i in on[p]))} | rating {sum(v) / max(1, len(v)):.2f} ({b[12]:.2f}-{b[487]:.2f}, n={len(v)}) | under .5 {100 * sum(x < .5 for x in v) / max(1, len(v)):.0f}%")
 
