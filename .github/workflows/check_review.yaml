@@ -12,7 +12,7 @@ on:
       own:
         default: ""
       mode:
-        description: review, relate (how each note relates to its post), ground (which statements the cited pages state) or evaluator (the score X gives before submitting)
+        description: review, relate (how each note relates to its post), ground (which statements the cited pages state), repeat (whether the post already says it) or evaluator (the score X gives before submitting)
         default: review
 
 permissions:

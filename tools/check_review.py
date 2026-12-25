@@ -217,6 +217,55 @@ if len(sys.argv) > 4 and sys.argv[4] == "ground":
     raise SystemExit(0)
 
 
+REPEAT = {"type": "object", "additionalProperties": False, "properties": {
+    "note_point": {"type": "string"}, "post_already_says": {"type": "string"},
+    "already_there": {"type": "string", "enum": ["all", "part", "none"]},
+    "disputed_claim": {"type": "string"},
+    "claim_made": {"type": "string", "enum": ["stated", "implied", "not_made"]}}}
+REPEAT["required"] = list(REPEAT["properties"])
+REPEAT_PROMPT = """Read the post, including the text inside its images and any quoted post, and the note written about it. Describe them; do not judge whether the note is good.
+- note_point: the main information the note gives, in one sentence.
+- post_already_says: the words in the post, its images or the quoted post that already give that information (empty if none).
+- already_there: does the post with its images and quoted post already give all, part or none of that information?
+- disputed_claim: the claim the note answers, in one sentence.
+- claim_made: does the post state that claim, only imply it, or not make it?
+
+Post:
+{post}
+
+Note:
+{note}"""
+
+
+def repeat(n):
+    """Whether the note tells what the post already says, or answers a claim the post does not make. The status is not shown to the model."""
+    p, r = posts.get(notes[n]["tweetId"]), notes[n]
+    if not p: return None
+    text = html.unescape(r["summary"])
+    try:
+        v = backend.search_json_response(REPEAT_PROMPT.format(post=write_note._get_post_with_context_description_for_prompt(p), note=text), REPEAT,
+                                         image_urls=write_note._image_urls(p), search=False)
+        return {"H": status[n] == H, "w": r["noteAuthorParticipantId"], "there": v["already_there"], "made": v["claim_made"],
+                "sites": len(source_sites(text, r["tweetId"])), "img": bool(write_note._image_urls(p))}
+    except Exception as e:
+        return {"error": type(e).__name__}
+
+
+if len(sys.argv) > 4 and sys.argv[4] == "repeat":
+    with ThreadPoolExecutor(max_workers=40) as ex: res = [r for r in ex.map(repeat, sample) if r]
+    bad = Counter(r["error"] for r in res if "error" in r); res = [r for r in res if "error" not in r]
+    print(f"checked {len(res)}, errors {dict(bad)}, ${backend.usd():.2f}")
+    both = {r["w"] for r in res if r["H"]} & {r["w"] for r in res if not r["H"]}
+    for title, keep in (("all", lambda r: True), ("two or more sites", lambda r: r["sites"] >= 2), ("posts with a picture", lambda r: r["img"]), ("writers with both statuses", lambda r: r["w"] in both)):
+        h, nh = [r for r in res if r["H"] and keep(r)], [r for r in res if not r["H"] and keep(r)]
+        print(f"== {title}: Helpful {len(h)}, Not Helpful {len(nh)}")
+        for name, f in (("post already gives all of it", lambda r: r["there"] == "all"), ("post already gives all or part", lambda r: r["there"] != "none"),
+                        ("claim not made by the post", lambda r: r["made"] == "not_made"), ("claim only implied", lambda r: r["made"] == "implied"),
+                        ("all of it there, or claim not made", lambda r: r["there"] == "all" or r["made"] == "not_made")):
+            print(f"  {name:38} Helpful {ci(sum(map(f, h)), len(h))} | Not Helpful {ci(sum(map(f, nh)), len(nh))}")
+    raise SystemExit(0)
+
+
 def review(n):
     r = notes[n]; p = posts.get(r["tweetId"])
     if not p:
