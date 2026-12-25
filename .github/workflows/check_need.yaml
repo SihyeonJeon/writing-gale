@@ -1,0 +1,45 @@
+# Aggregate analysis only: whether the post alone tells how a note on it will be rated.
+name: Check need
+
+on:
+  workflow_dispatch:
+    inputs:
+      size:
+        default: "300"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install xurl
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/xdevplatform/xurl/main/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Log in to xurl with OAuth 1.0a
+        run: xurl auth oauth1 --consumer-key "$X_API_KEY" --consumer-secret "$X_API_KEY_SECRET" --access-token "$X_ACCESS_TOKEN" --token-secret "$X_ACCESS_TOKEN_SECRET" > /dev/null
+        env:
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_KEY_SECRET: ${{ secrets.X_API_KEY_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+      - name: Check
+        run: |
+          uv run tools/check_need.py 507383C1ED7EEF03843589AF9DFFA0F72D57CC735FB8CD18EC63115EC67FC200 "$SIZE"
+        env:
+          SIZE: ${{ inputs.size }}
+          LLM_BACKEND: qwen
+          QWEN_MODEL: google/gemma-4-31b-it
+          QWEN_WRITER_THINKING: "1"
+          QWEN_BASE_URL: https://openrouter.ai/api/v1
+          QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
+          QWEN_USD_PER_M_INPUT: "0.20"
+          QWEN_USD_PER_M_OUTPUT: "0.40"
+          SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER || 'tavily' }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          LOG_POST_TEXT: "0"
