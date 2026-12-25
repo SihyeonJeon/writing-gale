@@ -82,10 +82,10 @@ if len(sys.argv) > 4 and sys.argv[4] == "evaluator":
     print(f"same, on one post: {sum(same) / max(1, len(same)):.3f} ({len(same)} pairs)")
     raise SystemExit(0)
 
-posts = {}
+posts, views = {}, {}
 want = sorted({notes[n]["tweetId"] for n in sample})
 for k in range(0, len(want), 100):
-    out = subprocess.run(["xurl", "/2/tweets?ids=" + ",".join(want[k:k + 100]) + "&tweet.fields=created_at,author_id,note_tweet,referenced_tweets"
+    out = subprocess.run(["xurl", "/2/tweets?ids=" + ",".join(want[k:k + 100]) + "&tweet.fields=created_at,author_id,note_tweet,referenced_tweets,public_metrics"
                           "&expansions=attachments.media_keys,referenced_tweets.id&media.fields=url,preview_image_url,type"],
                          capture_output=True, text=True).stdout
     d = json.loads(out); inc = d.get("includes", {}); media = {m["media_key"]: m for m in inc.get("media", [])}; refs = {t["id"]: t for t in inc.get("tweets", [])}
@@ -95,9 +95,31 @@ for k in range(0, len(want), 100):
                            for m in (t.get("attachments") or {}).get("media_keys", []) if m in media])
     for t in d.get("data", []):
         rel = {r["type"]: refs.get(r["id"]) for r in t.get("referenced_tweets") or []}
+        views[t["id"]] = t["public_metrics"]["impression_count"]
         posts[t["id"]] = PostWithContext(post=post(t), quoted_post=post(rel["quoted"]) if rel.get("quoted") else None,
                                          in_reply_to_post=post(rel["replied_to"]) if rel.get("replied_to") else None)
 print(f"posts still public: {len(posts)} of {len(want)}", flush=True)
+
+
+def ci(k, n):
+    if not n: return "-"
+    p, z = k / n, 1.96; den = 1 + z * z / n; mid = (p + z * z / 2 / n) / den; half = z * math.sqrt(p * (1 - p) / n + z * z / 4 / n / n) / den
+    return f"{k}/{n} = {100 * p:.0f}% (95% {100 * (mid - half):.0f}-{100 * (mid + half):.0f})"
+
+
+if len(sys.argv) > 4 and sys.argv[4] == "views":
+    # Views now, not at the time of the note; no model call. Shares are of the sampled notes, not of all notes.
+    res = [{"H": status[n] == H, "w": notes[n]["noteAuthorParticipantId"], "v": views[notes[n]["tweetId"]],
+            "age": (int(notes[n]["createdAtMillis"]) - ((int(notes[n]["tweetId"]) >> 22) + 1288834974657)) / 3.6e6} for n in sample if views.get(notes[n]["tweetId"])]
+    both = {r["w"] for r in res if r["H"]} & {r["w"] for r in res if not r["H"]}
+    for title, keep in (("all", lambda r: True), ("writers with both statuses", lambda r: r["w"] in both), ("not ours", lambda r: r["w"] != own)):
+        h, nh = [r for r in res if r["H"] and keep(r)], [r for r in res if not r["H"] and keep(r)]
+        print(f"== {title}: Helpful {len(h)}, Not Helpful {len(nh)}")
+        for key, bands in (("v", ((0, 1e5), (1e5, 3e5), (3e5, 1e6), (1e6, 3e6), (3e6, 1e12))), ("age", ((0, 1), (1, 2), (2, 4), (4, 8), (8, 1e9)))):
+            for lo, hi in bands:
+                f = lambda r: lo <= r[key] < hi
+                print(f"  {'views' if key == 'v' else 'post age h'} {lo:g}-{hi:g}".ljust(34) + f"Helpful {ci(sum(map(f, h)), len(h))} | Not Helpful {ci(sum(map(f, nh)), len(nh))}")
+    raise SystemExit(0)
 
 
 FIT = {"type": "object", "additionalProperties": False, "properties": {
@@ -135,12 +157,6 @@ def relate(n):
                 "survives": v["main_point_survives"], "media": v["media_origin"], "sites": len(source_sites(text, r["tweetId"])), "age": age}
     except Exception as e:
         return {"error": type(e).__name__}
-
-
-def ci(k, n):
-    if not n: return "-"
-    p, z = k / n, 1.96; den = 1 + z * z / n; mid = (p + z * z / 2 / n) / den; half = z * math.sqrt(p * (1 - p) / n + z * z / 4 / n / n) / den
-    return f"{k}/{n} = {100 * p:.0f}% (95% {100 * (mid - half):.0f}-{100 * (mid + half):.0f})"
 
 
 if len(sys.argv) > 4 and sys.argv[4] == "relate":
