@@ -1,0 +1,17 @@
+# Aggregate analysis only: our notes against the other notes on the same posts.
+name: Check same post
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  same_post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv run --no-project python -u tools/check_same_post.py 507383C1ED7EEF03843589AF9DFFA0F72D57CC735FB8CD18EC63115EC67FC200
