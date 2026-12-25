@@ -104,5 +104,15 @@ for name, ids in (("ours", ours), ("other API writers", peers)):
     print("  posts where another note is Helpful:", dict(x))
     for cond, f in (("another note is Helpful", lambda v: any(mis(j) and st.get(j) == H for j in v)), ("no other note is Helpful", lambda v: not any(mis(j) and st.get(j) == H for j in v))):
         k = [i for i, v in rest.items() if f(v)]; print(f"  when {cond}: this note Helpful {pct(sum(st.get(i) == H for i in k), len(k))}, Not Helpful {pct(sum(st.get(i) == NH for i in k), len(k))}")
+    print(" by who else wrote on the post")
+    before = {i: [j for j in v if mis(j) and at(j) < at(i)] for i, v in rest.items()}; after = {i: [j for j in v if mis(j) and at(j) > at(i)] for i, v in rest.items()}
+    for label, f in (("nobody else says misleading", lambda i: not before[i] and not after[i]), ("somebody else does", lambda i: before[i] or after[i]), ("somebody did before this note", lambda i: before[i]),
+                     ("nobody had before this note", lambda i: not before[i]), ("only later notes", lambda i: after[i] and not before[i]), ("a person did, before", lambda i: any(who(j) not in api for j in before[i])),
+                     ("a note says none is needed", lambda i: any(not mis(j) for j in rest[i])), ("such a note came before", lambda i: any(not mis(j) and at(j) < at(i) for j in rest[i]))):
+        k = [i for i in ids if f(i)]; sc = [score(i) for i in k if len(by[i]) >= 5 and score(i) is not None]
+        print(f"  {label:30} rating {mean_ci(sc)} | Helpful {pct(sum(st.get(i) == H for i in k), len(k))} | Not Helpful {pct(sum(st.get(i) == NH for i in k), len(k))}")
+    if name == "ours":
+        for i in sorted(ids, key=lambda i: score(i) if score(i) is not None else 9):
+            print("  row", i, notes[i]["tweetId"], len(by[i]), "-" if score(i) is None else f"{score(i):.2f}", len(before[i]), len(after[i]), sum(not mis(j) for j in rest[i]), st.get(i, "").replace("CURRENTLY_RATED_", ""))
     late = [(at(i) - ((int(notes[i]["tweetId"]) >> 22) + 1288834974657)) / 3.6e6 for i in ids]; late.sort(); print(f"  hours after the post, median {late[m // 2]:.1f}; ratings per note, median {sorted(len(by[i]) for i in ids)[m // 2]}")
 print(f"{time.time() - T0:.0f} s")
