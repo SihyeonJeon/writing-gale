@@ -108,7 +108,13 @@ jobs:
       - name: Install xurl
         if: steps.switch.outputs.run == 'true'
         run: |
-          curl -fsSL https://raw.githubusercontent.com/xdevplatform/xurl/main/install.sh | bash
+          # GitHub's file server answers 503 now and then; without xurl the run cannot start.
+          for wait in 1 2 4 8 0; do
+            curl -fsSL https://raw.githubusercontent.com/xdevplatform/xurl/main/install.sh | bash || true
+            [ -x "$HOME/.local/bin/xurl" ] && break
+            sleep "$wait"
+          done
+          [ -x "$HOME/.local/bin/xurl" ]
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Log in to xurl with OAuth 1.0a

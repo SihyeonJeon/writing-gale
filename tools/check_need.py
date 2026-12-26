@@ -1,8 +1,9 @@
 """Can the post alone tell whether a note on it will be rated well? The model sees the post, never the note or its rating.
+With "claim" as the third argument it sees the note too, and tells whether the note shows a claim of the post to be false.
 
-    uv run tools/check_need.py <our writer id> <notes per group>
+    uv run tools/check_need.py <our writer id> <notes per group> [claim]
 """
-import json, os, random, subprocess, sys, tempfile, time
+import html, json, os, random, subprocess, sys, tempfile, time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -71,10 +72,35 @@ Post:
 {post}"""
 
 
+CLAIM_MODE = len(sys.argv) > 3 and sys.argv[3] == "claim"
+CLAIM = {"type": "object", "additionalProperties": False, "properties": {
+    "note_facts": {"type": "string"}, "post_words": {"type": "string"},
+    "source": {"type": "string", "enum": ["post_text", "image_or_video", "quoted_post", "none"]},
+    "kind": {"type": "string", "enum": ["fact", "opinion_or_prediction", "joke_or_fiction", "none"]},
+    "result": {"type": "string", "enum": ["false", "misleading_without_it", "still_true", "no_such_claim"]},
+    "central": {"type": "boolean"}}}
+CLAIM["required"] = list(CLAIM["properties"])
+CLAIM_PROMPT = """Read the post with its images and any quoted post, and the note written about it. Take the note's facts as true.
+- note_facts: what the note reports, in one sentence.
+- post_words: the exact words of the post, or what its image or video presents, that those facts bear on (empty if none).
+- source: where those words are.
+- kind: what those words are.
+- result: given the note's facts, are those words false, do they lead readers to a false belief, are they still true, or does the post make no such claim?
+- central: are those words the main thing the post tells its readers?
+
+Post:
+{post}
+
+Note:
+{note}"""
+
+
 def ask(i):
     p = posts.get(notes[i]["tweetId"])
     if not p: return None
-    try: v = backend.search_json_response(PROMPT.format(post=write_note._get_post_with_context_description_for_prompt(p)), NEED, image_urls=write_note._image_urls(p), search=False)
+    shown = write_note._get_post_with_context_description_for_prompt(p)
+    prompt, schema = (CLAIM_PROMPT.format(post=shown, note=html.unescape(notes[i]["summary"])), CLAIM) if CLAIM_MODE else (PROMPT.format(post=shown), NEED)
+    try: v = backend.search_json_response(prompt, schema, image_urls=write_note._image_urls(p), search=False)
     except Exception as e: return {"error": type(e).__name__}
     return {**v, "i": i, "w": who(i), "s": rate[i], "nn": notes[i]["tweetId"] in unneeded}
 
@@ -86,6 +112,20 @@ G = {g: [r for (h, _), r in zip(todo, got) if h == g and r and "error" not in r]
 auc = lambda a, b: sum((x > y) + (x == y) / 2 for x in a for y in b) / (len(a) * len(b)) if a and b else float("nan")
 def ci(hi, lo):
     b = sorted(auc(rnd.choices(hi, k=len(hi)), rnd.choices(lo, k=len(lo))) for _ in range(200)); return f"{auc(hi, lo):.3f} (95% {b[5]:.3f}-{b[194]:.3f}), {len(hi)} against {len(lo)}"
+if CLAIM_MODE:
+    mean = lambda v: f"{sum(r['s'] for r in v) / len(v):.2f} ({len(v)})" if v else "-"
+    rules = {"nothing false": lambda r: r["result"] in ("still_true", "no_such_claim"), "not strictly false": lambda r: r["result"] != "false",
+             "opinion, joke or none": lambda r: r["kind"] != "fact", "not the main point": lambda r: not r["central"],
+             "nothing false, or not a fact": lambda r: r["result"] in ("still_true", "no_such_claim") or r["kind"] != "fact",
+             **{"result " + x: (lambda r, x=x: r["result"] == x) for x in CLAIM["properties"]["result"]["enum"]}, **{"kind " + x: (lambda r, x=x: r["kind"] == x) for x in CLAIM["properties"]["kind"]["enum"]}}
+    o = G["ours"]; both = {r["w"] for r in G["high"]} & {r["w"] for r in G["low"]}
+    sets = {"high": G["high"], "low": G["low"], "high, writers in both": [r for r in G["high"] if r["w"] in both], "low, writers in both": [r for r in G["low"] if r["w"] in both],
+            "ours .7+": [r for r in o if r["s"] >= .7], "ours <.5": [r for r in o if r["s"] < .5]}
+    for name, f in rules.items():
+        print(f"== {name}: " + " | ".join(f"{g} {sum(map(f, v))}/{len(v)} = {100 * sum(map(f, v)) / max(1, len(v)):.0f}%" for g, v in sets.items()))
+        print(f"   our mean rating: these {mean([r for r in o if f(r)])}, the rest {mean([r for r in o if not f(r)])}")
+    for r in sorted(o, key=lambda r: r["s"]): print(f"  row {r['i']} {r['s']:.2f} {r['result']} {r['kind']} {r['source']} {'central' if r['central'] else 'side'}")
+    raise SystemExit(0)
 n = lambda v: [r["need"] for r in v]
 print("chance the better-rated note has the higher need:", ci(n(G["high"]), n(G["low"])))
 pairs = [(a["need"] > b["need"]) + (a["need"] == b["need"]) / 2 for a in G["high"] for b in G["low"] if a["w"] == b["w"]]

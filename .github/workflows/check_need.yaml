@@ -6,6 +6,9 @@ on:
     inputs:
       size:
         default: "300"
+      mode:
+        description: empty (the post alone) or claim (whether the note shows a claim of the post to be false)
+        default: ""
 
 permissions:
   contents: read
@@ -30,9 +33,10 @@ jobs:
           X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
       - name: Check
         run: |
-          uv run tools/check_need.py 507383C1ED7EEF03843589AF9DFFA0F72D57CC735FB8CD18EC63115EC67FC200 "$SIZE"
+          uv run tools/check_need.py 507383C1ED7EEF03843589AF9DFFA0F72D57CC735FB8CD18EC63115EC67FC200 "$SIZE" "$MODE"
         env:
           SIZE: ${{ inputs.size }}
+          MODE: ${{ inputs.mode }}
           LLM_BACKEND: qwen
           QWEN_MODEL: google/gemma-4-31b-it
           QWEN_WRITER_THINKING: "1"
