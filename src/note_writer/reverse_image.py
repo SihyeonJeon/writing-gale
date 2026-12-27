@@ -136,7 +136,8 @@ def search(pwc: PostWithContext, frames: Optional[List[str]] = None) -> Optional
 
 
 def describe_for_prompt(found: Optional[Dict]) -> str:
-    if not found or not (found["pages"] or found["best_guess"]):
+    # Without a page that carries the image, the labels are guesses ("Opossum" for a blurred helmet camera).
+    if not found or not found["pages"]:
         return ""
     out = "\nReverse image search of the post's image or sampled video frames (leads only; open a page and check its date before relying on it):\n"
     if found["best_guess"]:

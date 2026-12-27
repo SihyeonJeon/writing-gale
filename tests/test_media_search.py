@@ -1,4 +1,4 @@
-"""Media query construction, multi-frame retrieval and per-frame budget accounting."""
+"""Multi-frame retrieval and per-frame budget accounting."""
 import base64
 import sys
 import unittest
@@ -7,8 +7,6 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 from data_models import Media, Post, PostWithContext
 from note_writer import reverse_image
-from note_writer.media_search import describe_plan, query_plan
-from note_writer.video import VideoInfo
 
 
 def sample(media=True):
@@ -22,20 +20,6 @@ def frame(value):
 
 
 class MediaSearch(unittest.TestCase):
-    def test_quote_spelling_and_transcript_supply_separate_search_routes(self):
-        plan = query_plan(sample(), VideoInfo(transcript="We're still needing the dough. The edit continues every day."))
-        queries = [q['query'] for q in plan]
-        self.assertIn('"Still Kneading the Dough"', queries)
-        self.assertTrue(any('site:youtube.com/watch' in q for q in queries))
-        self.assertIn('Anthony Russo "Still Kneading the Dough"', queries)
-        self.assertTrue(any(q.endswith('before:2026-11-28') for q in queries))
-        self.assertTrue(any(q['basis'] == 'machine_transcript' for q in plan))
-        self.assertLessEqual(len(plan), 9)
-        description = describe_plan(plan)
-        self.assertIn('not executed search results', description)
-        self.assertIn('Keep publication date separate', description)
-        self.assertEqual(query_plan(sample(False)), [])
-
     def test_two_video_moments_replace_thumbnail_and_merge_pages(self):
         frames = [frame(b'first'), frame(b'second'), frame(b'third'), frame(b'fourth')]
         web1 = {'pagesWithMatchingImages': [{'url': 'https://example.org/source', 'partialMatchingImages': [{}]}]}

@@ -1,14 +1,12 @@
-"""Write notes with and without the planned media queries, and compare them. No submissions.
+"""Write notes with and without the replies under the post, and compare them. No submissions.
 
-"without" leaves out the search plan built from the transcript and image labels, and those labels when no page carries the image.
-With "replies" as the last argument the plan is left out both ways, and "with" shows the replies the post had when we
-researched it (posts of the last week only: the search reaches back no further).
+"with" shows the replies the post had when we researched it (posts of the last week only: the search reaches back no further).
 
 Posts we researched live, with the image search results saved then (no new image searches), on which another writer's note
 is rated Helpful. Each post is written REPEATS times each way; the model then says how each note relates to the Helpful
 one without being told which way it was written. Prints counts; the texts go to a file for reading locally.
 
-    uv run tools/compare_plan.py data/ledger.jsonl <shard> <shards> <posts> <out.json> [replies]
+    uv run tools/compare_plan.py data/ledger.jsonl <shard> <shards> <posts> <out.json>
 """
 import csv, io, json, os, random, subprocess, sys, tempfile, threading, time, urllib.request, zipfile
 from collections import Counter
@@ -21,7 +19,6 @@ from cnapi.get_api_eligible_posts import _parse_posts_eligible_response
 from note_writer import llm_util, reverse_image, write_note
 
 shard, shards, want, out = int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
-REPLIES = sys.argv[6:] == ["replies"]
 REPEATS, T0 = 2, time.time(); csv.field_size_limit(10**9)
 BASE = "https://ton.twimg.com/birdwatch-public-data/{d:%Y/%m/%d}/{kind}/{kind}-{i:05d}.zip"
 
@@ -31,11 +28,11 @@ for line in open(sys.argv[1]):
     try: r = json.loads(line)
     except json.JSONDecodeError: continue
     if r.get("decision") == "submitted": own.add(str(r.get("note_id")))
-    if REPLIES and r.get("decision") == "research_completed" and r.get("test_mode") is not True:
+    if r.get("decision") == "research_completed" and r.get("test_mode") is not True:
         ts = datetime.fromisoformat(r["ts"])
         if ts > datetime.now(timezone.utc) - timedelta(days=6.5): hits.setdefault(str(r["post_id"]), None); asked[str(r["post_id"])] = ts
     for t in r.get("validation_trace") or []:
-        if t["stage"] == "media_search_inputs" and (r["post_id"] in asked if REPLIES else t.get("planned_queries")): hits[str(r["post_id"])] = t.get("reverse_image_results") or None
+        if t["stage"] == "media_search_inputs" and r["post_id"] in asked: hits[str(r["post_id"])] = t.get("reverse_image_results") or None
 
 
 def files(kind):
@@ -61,7 +58,7 @@ with ThreadPoolExecutor(2) as ex: N, H = ex.map(files, ("notes", "noteStatusHist
 notes = {r["noteId"]: r for r in rows(N) if r["tweetId"] in hits and r["noteId"] not in own}
 ref = {notes[r["noteId"]]["tweetId"]: notes[r["noteId"]]["summary"] for r in rows(H) if r["noteId"] in notes and r["currentStatus"] == "CURRENTLY_RATED_HELPFUL"}
 chosen = sorted(ref); random.Random(5).shuffle(chosen); total = len(chosen); mine = chosen[:want][shard::shards]
-print(f"posts with a search plan saved: {len(hits)}; with a Helpful note by someone else: {total}; this shard: {len(mine)}", flush=True)
+print(f"posts with research saved: {len(hits)}; with a Helpful note by someone else: {total}; this shard: {len(mine)}", flush=True)
 raw = subprocess.run(["xurl", "/2/tweets?ids=" + ",".join(mine) + "&tweet.fields=author_id,created_at,referenced_tweets,note_tweet,public_metrics,lang"
       "&expansions=attachments.media_keys,referenced_tweets.id,referenced_tweets.id.attachments.media_keys"
       "&media.fields=alt_text,duration_ms,height,media_key,preview_image_url,type,url,width,variants"], capture_output=True, text=True).stdout
@@ -74,10 +71,7 @@ def video_once(pwc):
         if pwc.post.post_id not in videos: videos[pwc.post.post_id] = inspect(pwc)
     return videos[pwc.post.post_id]
 def saved(pwc, frames=None):
-    f = hits[pwc.post.post_id]
-    return None if (REPLIES or here.arm == "without") and f and not f["pages"] else f
-plan = write_note.describe_plan
-write_note.describe_plan = lambda q: "" if REPLIES or here.arm == "without" else plan(q)
+    return hits[pwc.post.post_id]
 check = write_note.image_check.check
 def logged(*args):
     problems, log = check(*args); here.log = here.log + [x.split(": http")[0] for x in log]
@@ -87,13 +81,12 @@ write_note.inspect_video, reverse_image.search, write_note.claim_opinion_score =
 
 RELATION = {"type": "object", "properties": {"reason": {"type": "string"}, "relation": {"type": "string", "enum": ["same_correction", "compatible_but_other_point", "contradicts"]}}, "required": ["reason", "relation"], "additionalProperties": False}
 answers = {}
-if REPLIES:
-    os.environ["READ_REPLIES"] = "1"
-    for p in posts:
-        try: answers[p] = replies.replies(p, asked[p])
-        except Exception as e: print("posts with replies unread:", type(e).__name__)
-    print("posts with replies shown:", sum(bool(v) for v in answers.values()), "of", len(posts), "; replies shown", sum(map(len, answers.values())), flush=True)
-    replies.replies = lambda p, before=None: answers.get(p, []) if here.arm == "with" else []
+os.environ["READ_REPLIES"] = "1"
+for p in posts:
+    try: answers[p] = replies.replies(p, asked[p])
+    except Exception as e: print("posts with replies unread:", type(e).__name__)
+print("posts with replies shown:", sum(bool(v) for v in answers.values()), "of", len(posts), "; replies shown", sum(map(len, answers.values())), flush=True)
+replies.replies = lambda p, before=None: answers.get(p, []) if here.arm == "with" else []
 def run(job):
     p, arm, k = job; here.arm = arm; here.log = []; r = {"post": p, "arm": arm, "k": k}
     if llm_util.USAGE["usd"] > 0.35: return {**r, "end": "budget"}
