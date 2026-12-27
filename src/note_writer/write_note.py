@@ -4,6 +4,7 @@ import hashlib
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from cnapi import replies
 from cnapi.evaluate_note import claim_opinion_score
 from data_models import MisleadingTag, NoteResult, PostWithContext, ProposedMisleadingNote
 from note_writer.critic import critique
@@ -229,6 +230,13 @@ def research_post_and_write_note(
         return NoteResult(validation_trace=trace, **fields)
 
     post_with_context_description = _get_post_with_context_description_for_prompt(post_with_context)
+    try:
+        answers = replies.replies(post_with_context.post.post_id) if os.getenv("READ_REPLIES") == "1" else []
+    except Exception as e:  # a lead-finding extra must never cost us the post
+        answers = []
+        print(f"replies could not be read for {post_with_context.post.post_id}: {type(e).__name__}")
+    trace.append({"stage": "replies", "shown": len(answers)})
+    post_with_context_description += replies.describe_for_prompt(answers)
     try:
         video = inspect_video(post_with_context)
     except Exception as e:  # never lose a post to the video step
