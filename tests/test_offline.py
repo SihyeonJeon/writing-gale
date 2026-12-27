@@ -378,12 +378,12 @@ class PostsRatersLookAt(unittest.TestCase):
         self.assertEqual(self._run_with(ago, 0, quota={"limit": 2, "written": 2, "remaining": 0}), [])
         self.assertEqual(self._run_with(ago, 0, quota={"limit": 50, "written": 0, "remaining": 50}), self._run_with(ago, 0))
 
-    def test_with_few_places_only_a_strong_post_that_gained_a_request_is_picked(self):
-        # Post 4 went from one request to two and post 3 kept its one; both may speed up. 5 and 6 gained requests without speeding up.
+    def test_with_few_places_only_a_strong_post_with_a_request_is_picked(self):
+        # Posts 1, 3 and 4 may speed up; 1 has no request. 5 and 6 gained requests without speeding up.
         old = {"impression_count": 10, "reply_count": 2}
-        minutes, two = {"3": 10, "4": 10, "5": 20, "6": 20}, {"limit": 2, "written": 1, "remaining": 1}
-        self.assertEqual(self._run_with(minutes, 1, {"3": old, "4": old}, quota=two), ["4"])
-        self.assertEqual(self._run_with(minutes, 1, {"3": old}, quota=two), [])
+        minutes, two = {"1": 10, "3": 10, "4": 10, "5": 20, "6": 20}, {"limit": 2, "written": 1, "remaining": 1}
+        self.assertEqual(sorted(self._run_with(minutes, 1, {"1": old, "3": old, "4": old}, quota=two)), ["3", "4"])
+        self.assertEqual(self._run_with(minutes, 1, {"1": old}, quota=two), [])
         self.assertEqual(self._run_with({**minutes, "4": 50}, 1, {"4": old}, quota=two), [])  # no longer its first minutes
 
     def test_the_limit_is_read_once_in_a_while_and_a_failed_read_is_not_a_limit(self):

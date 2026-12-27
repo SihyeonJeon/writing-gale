@@ -330,13 +330,14 @@ def main(
         early = lambda t: chance.get(str(t[0].post.post_id), 0.0) >= early_min
         waited = lambda t: (now - seen_req[pid][0]).total_seconds() / 60 if (pid := str(t[0].post.post_id)) in seen_req else 0.0
         pick_max, fill_max = float(os.getenv("PICK_MAX_MIN") or 120), float(os.getenv("FILL_MAX_MIN") or 30)
-        # With few places a day, a place goes only to a post that is speeding up strongly and has gained a request since we
-        # first saw it. Replayed on the feed of Dec 9-23: 3.3 such posts a day before Dec 19 and 2.2 after, 61% and 82% of
-        # them with a Helpful note against 11% and 9% of all posts, none with a Not Helpful one (check_strict).
+        # With few places a day, a place goes only to a post that is speeding up strongly and has a request. Replayed on the
+        # feed of Dec 9-23: 8.7 such posts a day before Dec 19 and 6.6 after, 43% and 42% of them with a Helpful note against
+        # 11% and 9% of all posts, 1 of 120 with a Not Helpful one, 5-7 minutes after first sight (check_strict). Asking for a
+        # request gained since first sight left 2.2 a day at 27 minutes, and research ends with a note on about one in four.
         strong_min = float(os.getenv("STRONG_MIN") or 0.3)
         def strong(t):
             pid = str(t[0].post.post_id)
-            return chance.get(pid, 0.0) >= strong_min and 2 ** t[2]["demand"] - 1 - seen_req[pid][1] >= 1 - 1e-6
+            return chance.get(pid, 0.0) >= strong_min and 2 ** t[2]["demand"] - 1 >= 1 - 1e-6
         picks = sorted((t for t in ranked if (strong(t) if few_places else early(t)) or not few_places and (any(reasons(t)) and waited(t) <= pick_max)),
                        key=lambda t: (not (early(t) or reasons(t)[0]), waited(t)))
         keep = int(os.getenv("FILL_KEEP") or 3)
@@ -353,7 +354,7 @@ def main(
         print(f"  {len(picks)} picks (growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views; seen under {pick_max:g} min ago) "
               f"and {len(fills)} fresh posts with a request, of {len(ranked)} under {max_age:g}h")
         if few_places:
-            print(f"  Few places a day: only posts at {strong_min:g}+ that gained a request, {len(picks)} now")
+            print(f"  Few places a day: only posts at {strong_min:g}+ with a request, {len(picks)} now")
         ranked = picks + fills
     ranked = [t for t in ranked if str(t[0].post.post_id) not in _RUNNING]
     if background:
