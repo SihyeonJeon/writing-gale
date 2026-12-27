@@ -8,7 +8,9 @@ accepted without a further look when
 That applies to one link only: the page the writer itself names as the image's source
 (`image_source_url`). Ordinary supporting sources, such as a fact-check article with its own
 thumbnail, are not compared. Otherwise the page's lead image (og:image / twitter:image) and the post's image are shown to the
-vision model side by side, with search off, and it says whether they are the same picture.
+vision model side by side, with search off, and it says whether they are the same picture. For a video said to come
+from a YouTube video, frames of the one and stills of the other are compared: a thumbnail alone is one moment, often
+not one the post shows.
 
 Only a clear "different" blocks the note. A page with no lead image, or one we cannot read, is
 reported as "not checked" rather than guessed at.
@@ -50,11 +52,20 @@ def is_official(url: str) -> bool:
     )
 
 
+YOUTUBE_RE = re.compile(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([\w-]{11})")
+
+
+def youtube_stills(url: str) -> List[str]:
+    """The thumbnail and the three stills YouTube keeps from a quarter, half and three quarters into the video."""
+    m = YOUTUBE_RE.search(url)
+    return [f"https://i.ytimg.com/vi/{m[1]}/{n}.jpg" for n in ("hqdefault", "hq1", "hq2", "hq3")] if m else []
+
+
 def lead_image(url: str, timeout: float = 15.0) -> Optional[str]:
     """Address of the page's lead image, or None if the page can't be read or declares none."""
     # YouTube serves data centres a page without its picture; the thumbnail has a fixed address.
-    if m := re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([\w-]{11})", url):
-        return f"https://i.ytimg.com/vi/{m[1]}/hqdefault.jpg"
+    if stills := youtube_stills(url):
+        return stills[0]
     try:
         r = requests.get(url, timeout=timeout, headers={"User-Agent": UA, "Accept": "text/html,*/*"}, stream=True)
         if r.status_code != 200 or "html" not in r.headers.get("Content-Type", ""):
@@ -93,7 +104,22 @@ def compare(post_image_url: str, page_image_url: str) -> Tuple[str, str]:
     return out["relation"], out["reason"]
 
 
-def check(source_url: str, note_urls: List[str], verified_pages: List[str], post_image_url: Optional[str]) -> Tuple[List[str], List[str]]:
+def compare_videos(post_frames: List[str], stills: List[str]) -> Tuple[str, str]:
+    a, b = len(post_frames), len(stills)
+    prompt = (
+        f"{a + b} images follow. The first {a} are frames from a video attached to a social media post. The last {b} are "
+        "stills from a web video cited as where that video comes from; the stills are from other moments, and the post may "
+        "show only a short part of it. Compare the people, clothing, objects, place and way of filming, ignoring crops, "
+        "captions, watermarks and compression. Answer same_image (a frame and a still are the same picture), "
+        "same_scene_or_event (clearly the same people and place, or the same recording at another moment), different, "
+        "or cannot_tell (too little to go on). Reason in one sentence."
+    )
+    out = get_grok_search_json_response(prompt, SCHEMA, image_urls=[*post_frames, *stills], search=False)
+    return out["relation"], out["reason"]
+
+
+def check(source_url: str, note_urls: List[str], verified_pages: List[str], post_image_url: Optional[str],
+          post_frames: Optional[List[str]] = None) -> Tuple[List[str], List[str]]:
     """(problems, notes for the log). Problems send the note back for repair."""
     if not needs_check(source_url, note_urls, verified_pages, bool(post_image_url)):
         return [], []
@@ -101,7 +127,8 @@ def check(source_url: str, note_urls: List[str], verified_pages: List[str], post
     if not img:
         return [], [f"image not checked (no readable lead image): {source_url}"]
     try:
-        relation, reason = compare(post_image_url, img)
+        stills = youtube_stills(source_url) if post_frames else []
+        relation, reason = compare_videos(post_frames[:4], stills) if stills else compare(post_image_url, img)
     except Exception as e:
         return [], [f"image not checked ({type(e).__name__}): {source_url}"]
     if relation != "different":

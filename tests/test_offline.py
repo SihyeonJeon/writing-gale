@@ -183,6 +183,15 @@ class ImageCheck(unittest.TestCase):
         for u in ("https://www.youtube.com/watch?v=abcdefghijk", "https://youtu.be/abcdefghijk?t=3", "https://youtube.com/shorts/abcdefghijk"):
             self.assertEqual(ic.lead_image(u), "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg")
 
+    def test_a_video_is_compared_at_several_moments(self):
+        from note_writer import image_check as ic
+        u = "https://youtu.be/abcdefghijk"
+        with patch.object(ic, "get_grok_search_json_response", return_value={"relation": "same_scene_or_event", "reason": ""}) as call:
+            self.assertEqual(ic.check(u, [u], [], "https://pbs.twimg.com/x.jpg", ["f1", "f2"])[0], [])
+            self.assertEqual(len(call.call_args.kwargs["image_urls"]), 6)
+            ic.check(u, [u], [], "https://pbs.twimg.com/x.jpg")
+            self.assertEqual(len(call.call_args.kwargs["image_urls"]), 2)
+
     def test_which_links_need_a_look(self):
         from note_writer import image_check as ic
         self.assertTrue(ic.is_official("https://www.army.mil/article/1"))

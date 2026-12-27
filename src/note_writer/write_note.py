@@ -335,6 +335,7 @@ def research_post_and_write_note(
             img_problems, img_log = image_check.check(
                 response.get("image_source_url", ""), extract_urls(response["note_text"]),
                 reverse_image.same_image_urls(image_hits), reverse_image.first_image_url(post_with_context),
+                video.frames if video else None,
             )
             for line in img_log:
                 print(f"  {post_with_context.post.post_id}: {line}")
