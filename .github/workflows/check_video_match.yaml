@@ -1,0 +1,38 @@
+# Offline check only: telling a video's original from one thumbnail or from several moments. Nothing is submitted.
+name: Check video match
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install xurl
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/xdevplatform/xurl/main/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Log in to xurl with OAuth 1.0a
+        run: xurl auth oauth1 --consumer-key "$X_API_KEY" --consumer-secret "$X_API_KEY_SECRET" --access-token "$X_ACCESS_TOKEN" --token-secret "$X_ACCESS_TOKEN_SECRET" > /dev/null
+        env:
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_KEY_SECRET: ${{ secrets.X_API_KEY_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+      - run: uv run python -u tools/check_video_match.py 507383C1ED7EEF03843589AF9DFFA0F72D57CC735FB8CD18EC63115EC67FC200 40
+        env:
+          TEST_MODE: "true"
+          LLM_BACKEND: qwen
+          QWEN_MODEL: google/gemma-4-31b-it
+          QWEN_WRITER_THINKING: "1"
+          QWEN_BASE_URL: https://openrouter.ai/api/v1
+          QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
+          QWEN_USD_PER_M_INPUT: "0.20"
+          QWEN_USD_PER_M_OUTPUT: "0.40"
+          SEARCH_PROVIDER: ${{ vars.SEARCH_PROVIDER }}
