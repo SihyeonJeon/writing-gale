@@ -20,7 +20,7 @@ ts = lambda s: datetime.fromisoformat(s).timestamp()
 
 
 def part(span):
-    out, sent = [], []
+    out, sent, tried = [], [], []
     with open(PATH, "rb") as f:
         if span[0]: f.seek(span[0] - 1); f.readline()
         while f.tell() < span[1] and (line := f.readline()):
@@ -28,19 +28,24 @@ def part(span):
                 try: r = json.loads(line)
                 except ValueError: continue
                 if r.get("decision") == "submitted" and not r.get("test_mode", True): sent.append((str(r["post_id"]), str(r.get("note_id")), r["ts"]))
+            if b'"research_completed"' in line:
+                try: r = json.loads(line)
+                except ValueError: continue
+                if r.get("decision") == "research_completed" and r.get("test_mode") is not True: tried.append((str(r["post_id"]), r["ts"]))
             if b'"seen"' not in line and b'"feed_observed"' not in line: continue
             try: r = json.loads(line)
             except ValueError: continue
             if r.get("decision") not in ("seen", "feed_observed") or r["ts"] < "2026-12-09": continue
             out.append((r["post_id"], r["ts"], r["decision"] == "seen", 2 ** float(r.get("demand") or 0) - 1, float(r.get("views_24h") or 0), float(r.get("age_h") or 99), r.get("post_public_metrics") or {}))
-    return out, sent
+    return out, sent, tried
 
 
 if __name__ == "__main__":
     size, n = os.path.getsize(PATH), 32
     with Pool(os.cpu_count()) as pool: got = pool.map(part, [(size * i // n, size * (i + 1) // n) for i in range(n)], chunksize=1)
-    log, sent = defaultdict(dict), {}
-    for o, s in got:
+    log, sent, tried = defaultdict(dict), {}, {}
+    for o, s, q in got:
+        tried.update(q)
         for r in o: log[r[0]][r[1]] = r
         for p, i, t in s: sent[i] = (p, t)
     # one row per look at a post in its first two hours in the feed
@@ -53,8 +58,8 @@ if __name__ == "__main__":
         for r in rows:
             w = (ts(r[1]) - begin[p]) / 60
             if w > 120: break
-            c = early_chance(r[6], r[3], {"ts": f[1], "age_h": f[5], "post_public_metrics": f[6]}, datetime.fromisoformat(r[1])) if 4 <= w <= 45 else None
-            looks[p].append({"w": w, "t": ts(r[1]), "n": r[3], "g": r[3] - f[3], "c": c or 0.0, "v": 10 ** r[4], "ph": (r[3] - f[3]) / max(w / 60, .1)})
+            c = early_chance(r[6], r[3], {"ts": f[1], "age_h": f[5], "post_public_metrics": f[6]}, datetime.fromisoformat(r[1])) if w >= 4 else None
+            looks[p].append({"w": w, "t": ts(r[1]), "n": r[3], "g": r[3] - f[3], "c": (c or 0.0) if w <= 45 else 0.0, "c2": c or 0.0, "v": 10 ** r[4], "ph": (r[3] - f[3]) / max(w / 60, .1)})
     print(f"{len(looks)} posts, {sum(map(len, looks.values()))} looks, {len(sent)} notes of ours, {time.time() - T0:.0f} s", flush=True)
     want = tempfile.mktemp(); open(want, "w").write("\n".join({*looks, *(p for p, _ in sent.values())}))
     with ThreadPoolExecutor(3) as ex:
@@ -82,19 +87,20 @@ if __name__ == "__main__":
         return f"{k:4} ({k / d:4.1f}/day) Helpful {h:3} = {100 * h / k:3.0f}%  Not Helpful {b:2} = {100 * b / k:3.0f}%  someone wrote {100 * wr / k:3.0f}%  4+ requests later {later}/{len(grow)}  at {w:3.0f} min"
 
     rules = {"every post": lambda x: True}
-    for c in (.14, .2, .25, .3, .35, .4, .5, .6): rules[f"chance {c:g}+"] = lambda x, c=c: x["c"] >= c
-    for c in (.14, .2, .3, .4): rules[f"chance {c:g}+ and a request"] = lambda x, c=c: x["c"] >= c and x["n"] > .99
-    for k in (2, 3, 4, 6, 8): rules[f"{k}+ requests"] = lambda x, k=k: x["n"] > k - .01
-    for k in (1, 2, 3, 4): rules[f"requests up by {k}+"] = lambda x, k=k: x["g"] > k - .01
-    for k in (2, 3): rules[f"requests up by {k}+ within 30 min"] = lambda x, k=k: x["g"] > k - .01 and x["w"] <= 30
-    for c, k in ((.2, 1), (.3, 1), (.2, 2), (.3, 2)): rules[f"chance {c:g}+ and requests up by {k}+"] = lambda x, c=c, k=k: x["c"] >= c and x["g"] > k - .01
-    for v in (3e5, 1e6, 3e6): rules[f"{v:,.0f}+ projected views and a request"] = lambda x, v=v: x["v"] >= v and x["n"] > .99
-    rules["chance .3+ and 1M+ projected"] = lambda x: x["c"] >= .3 and x["v"] >= 1e6; rules["chance .3+ and under 1M projected"] = lambda x: x["c"] >= .3 and x["v"] < 1e6
+    for c in (.3, .25, .2, .17, .14):
+        rules[f"chance {c:g}+, up 1+, to 45 min"] = lambda x, c=c: x["c"] >= c and x["g"] > .99
+        rules[f"chance {c:g}+, up 1+, to 120 min"] = lambda x, c=c: x["c2"] >= c and x["g"] > .99
+    for c in (.4, .35, .3, .25, .2): rules[f"chance {c:g}+, a request, to 45 min"] = lambda x, c=c: x["c"] >= c and x["n"] > .99
+    for c in (.4, .3): rules[f"chance {c:g}+, a request, to 120 min"] = lambda x, c=c: x["c2"] >= c and x["n"] > .99
+    for c in (.5, .4, .3): rules[f"chance {c:g}+, no request needed, to 45 min"] = lambda x, c=c: x["c"] >= c
     for name, f in rules.items(): print(f"{name}\n   before {cell(A, f)}\n   after  {cell(Z, f)}")
 
-    print("\nour notes: what the post looked like when the note went out (last look before it)")
-    for i, (p, t) in sorted(sent.items(), key=lambda kv: kv[1][1]):
-        x = [x for x in looks.get(p, []) if x["t"] <= ts(t)]
-        if x: best = max(y["c"] for y in x); print(f"  own {i} {t[5:16]} chance {best:.2f} requests {x[-1]['n']:.0f} (up {x[-1]['g']:.0f}) views24 {x[-1]['v'] / 1e6:.2f}M at {x[-1]['w']:.0f} min")
-        else: print(f"  own {i} {t[5:16]} no look")
+    # How many places each rule would fill, day by day to the end of the log, and what became of our own notes that fit it.
+    days = sorted({day(p) for p in looks})[-10:]
+    print("\nposts a day (UTC)  " + " ".join(d[5:] for d in days))
+    for name, f in list(rules.items())[1:]:
+        fit = {p for p in looks if any(f(x) for x in looks[p])}
+        mine = [st.get(i) or "?" for i, (p, t) in sent.items() if any(f(x) and x["t"] <= ts(t) for x in looks.get(p, []))]
+        done = [p for p in fit if p in tried]
+        print(f"{name:42}" + " ".join(f"{sum(day(p) == d for p in fit):5}" for d in days) + f" | our notes {len(mine)}: Helpful {mine.count(H)}, Not Helpful {mine.count(NH)} | researched {len(done)}, note sent {len(set(done) & {p for p, _ in sent.values()})}")
     print(f"{time.time() - T0:.0f} s")
