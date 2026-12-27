@@ -358,6 +358,24 @@ class PostsRatersLookAt(unittest.TestCase):
         flat = {"impression_count": 4_999_990, "reply_count": 300}
         self.assertNotIn("1", self._run_with({"1": 5}, 7, {"1": flat}))
 
+    def test_xs_own_limit_comes_before_ours(self):
+        ago = {"3": 1, "4": 10, "5": 20, "6": 90, "2": 5}
+        self.assertEqual(self._run_with(ago, 0, quota={"limit": 2, "written": 2, "remaining": 0}), [])
+        # one place of two is free: no fills, and at most three posts are researched for it
+        self.assertEqual(self._run_with(ago, 1, quota={"limit": 2, "written": 1, "remaining": 1}), ["4", "5", "6"])
+        self.assertEqual(self._run_with(ago, 0, quota={"limit": 50, "written": 0, "remaining": 50}), self._run_with(ago, 0))
+
+    def test_the_limit_is_read_once_in_a_while_and_a_failed_read_is_not_a_limit(self):
+        from unittest.mock import patch
+        from cnapi import quota
+        answer = {"data": {"can_write_notes": False, "daily_writing_limit": 2, "notes_written_in_past_24_hours": 4, "remaining_quota": 0}}
+        with patch.dict(quota._LAST, {"at": None, "quota": None}), patch("cnapi.quota.run_xurl", return_value=answer) as call:
+            self.assertEqual(quota.writing_quota(), {"limit": 2, "written": 4, "remaining": 0})
+            quota.writing_quota()
+            self.assertEqual(call.call_count, 1)
+        with patch.dict(quota._LAST, {"at": None, "quota": None}), patch("cnapi.quota.run_xurl", side_effect=OSError):
+            self.assertIsNone(quota.writing_quota())
+
     def test_early_chance_matches_the_fit(self):
         from datetime import datetime, timedelta, timezone
         from selection import early_chance
@@ -369,7 +387,7 @@ class PostsRatersLookAt(unittest.TestCase):
         self.assertGreater(fast, 0.2)
         self.assertIsNone(early_chance({}, 1, first, now))
 
-    def _run_with(self, minutes, submitted, counters=None):
+    def _run_with(self, minutes, submitted, counters=None, quota=None):
         from datetime import datetime, timedelta, timezone
         from unittest.mock import patch
         import main
@@ -395,6 +413,7 @@ class PostsRatersLookAt(unittest.TestCase):
              patch("main.ledger.latest_feed_observations", return_value={}), \
              patch("main.ledger.seen_post_ids", return_value=set()), \
              patch("main.ledger.submitted_last_24h", return_value=submitted), \
+             patch("main.writing_quota", return_value=quota), \
              patch("main.ledger.record"), \
              patch("main.get_posts_eligible_for_notes", return_value=list(posts.values())), \
              patch("main._worker", side_effect=lambda post, *a, **k: worked.append(post.post.post_id)):
@@ -452,7 +471,7 @@ class FastPasses(unittest.TestCase):
             go.wait(10)
         pool = ThreadPoolExecutor(2)
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"LEDGER_PATH": str(Path(folder) / "ledger.jsonl")}), \
-             patch.dict("main._RUNNING", clear=True), patch("main.get_posts_eligible_for_notes", return_value=[post]), patch("main._worker", side_effect=slow):
+             patch.dict("main._RUNNING", clear=True), patch("main.writing_quota", return_value=None), patch("main.get_posts_eligible_for_notes", return_value=[post]), patch("main._worker", side_effect=slow):
             try:
                 for _ in range(3):
                     main.main(num_posts=5, concurrency=2, test_mode=False, daily_cap=10, background=pool)

@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List
 
 from cnapi.get_api_eligible_posts import get_posts_eligible_for_notes
+from cnapi.quota import writing_quota
 from cnapi.submit_note import submit_note
 from data_models import NoteResult, Post, PostWithContext
 import dispatch
@@ -223,6 +224,11 @@ def main(
             pause = "daily budget reached"
         else:
             max_usd = min(max_usd, daily_usd - spent) if max_usd else daily_usd - spent
+    # X lowers the limit when notes are rated Not Helpful. Without a free place a finished note is refused, so go by X's figure.
+    quota = None if test_mode or dry_run or observe else writing_quota()
+    if quota:
+        daily_cap = min(daily_cap, quota["limit"]) if daily_cap else quota["limit"]
+        print(f"X's limit: {quota['limit']} notes a day, {quota['written']} written in 24h, {quota['remaining']} left")
     if daily_cap and not dry_run:
         done_24h = ledger.submitted_last_24h(test_mode=test_mode)
         remaining = daily_cap - done_24h
@@ -231,7 +237,9 @@ def main(
             pause = "daily cap reached"
         # Most researched posts end without a note, so research a few more than the notes left.
         num_posts = min(num_posts, max(remaining, 0) * 3)
-    if not pause and not dry_run and any(r.get("decision") == "quota_reached" for r in ledger.records_since(1)):
+    if quota and quota["remaining"] <= 0:
+        pause = "X's daily note limit is reached"
+    if not pause and not quota and not dry_run and any(r.get("decision") == "quota_reached" for r in ledger.records_since(1)):
         pause = "X's daily note limit was reached within the last hour"
     if pause:
         num_posts = 0
