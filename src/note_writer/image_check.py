@@ -12,7 +12,8 @@ vision model side by side, with search off, and it says whether they are the sam
 from a YouTube video, frames of the one and stills of the other are compared: a thumbnail alone is one moment, often
 not one the post shows.
 
-Only a clear "different" blocks the note. A page with no lead image, or one we cannot read, is
+Only a clear "different" blocks the note, or for a video "cannot_tell" (in 80 pairs tried that answer never came up;
+matching the note's own link rose from 25 to 31 of 40 against the thumbnail alone, 1 of 40 wrong pairs passed both ways). A page with no lead image, or one we cannot read, is
 reported as "not checked" rather than guessed at.
 """
 
@@ -131,6 +132,11 @@ def check(source_url: str, note_urls: List[str], verified_pages: List[str], post
         relation, reason = compare_videos(post_frames[:4], stills) if stills else compare(post_image_url, img)
     except Exception as e:
         return [], [f"image not checked ({type(e).__name__}): {source_url}"]
+    if stills and relation == "cannot_tell":
+        return [
+            f"the frames do not show whether the post's video comes from the video named as its source ({reason}): {source_url}. "
+            "Do not say it is this video; say only what the pages you cite establish"
+        ], [f"image check cannot_tell: {source_url}"]
     if relation != "different":
         return [], [f"image check {relation}: {source_url}"]
     return [

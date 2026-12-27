@@ -189,6 +189,8 @@ class ImageCheck(unittest.TestCase):
         with patch.object(ic, "get_grok_search_json_response", return_value={"relation": "same_scene_or_event", "reason": ""}) as call:
             self.assertEqual(ic.check(u, [u], [], "https://pbs.twimg.com/x.jpg", ["f1", "f2"])[0], [])
             self.assertEqual(len(call.call_args.kwargs["image_urls"]), 6)
+            call.return_value = {"relation": "cannot_tell", "reason": "blurry"}
+            self.assertEqual(len(ic.check(u, [u], [], "https://pbs.twimg.com/x.jpg", ["f1", "f2"])[0]), 1)
             ic.check(u, [u], [], "https://pbs.twimg.com/x.jpg")
             self.assertEqual(len(call.call_args.kwargs["image_urls"]), 2)
 
