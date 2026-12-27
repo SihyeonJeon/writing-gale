@@ -226,6 +226,7 @@ def main(
             max_usd = min(max_usd, daily_usd - spent) if max_usd else daily_usd - spent
     # X lowers the limit when notes are rated Not Helpful. Without a free place a finished note is refused, so go by X's figure.
     quota = None if test_mode or dry_run or observe else writing_quota()
+    few_places = bool(quota) and quota["limit"] < (daily_cap or 10)  # below what we would send: only the strongest posts
     if quota:
         daily_cap = min(daily_cap, quota["limit"]) if daily_cap else quota["limit"]
         print(f"X's limit: {quota['limit']} notes a day, {quota['written']} written in 24h, {quota['remaining']} left")
@@ -329,21 +330,30 @@ def main(
         early = lambda t: chance.get(str(t[0].post.post_id), 0.0) >= early_min
         waited = lambda t: (now - seen_req[pid][0]).total_seconds() / 60 if (pid := str(t[0].post.post_id)) in seen_req else 0.0
         pick_max, fill_max = float(os.getenv("PICK_MAX_MIN") or 120), float(os.getenv("FILL_MAX_MIN") or 30)
-        picks = sorted((t for t in ranked if early(t) or (any(reasons(t)) and waited(t) <= pick_max)),
+        # With few places a day, a place goes only to a post that is speeding up strongly and has gained a request since we
+        # first saw it. Replayed on the feed of Dec 9-23: 3.3 such posts a day before Dec 19 and 2.2 after, 61% and 82% of
+        # them with a Helpful note against 11% and 9% of all posts, none with a Not Helpful one (check_strict).
+        strong_min = float(os.getenv("STRONG_MIN") or 0.3)
+        def strong(t):
+            pid = str(t[0].post.post_id)
+            return chance.get(pid, 0.0) >= strong_min and 2 ** t[2]["demand"] - 1 - seen_req[pid][1] >= 1 - 1e-6
+        picks = sorted((t for t in ranked if (strong(t) if few_places else early(t)) or not few_places and (any(reasons(t)) and waited(t) <= pick_max)),
                        key=lambda t: (not (early(t) or reasons(t)[0]), waited(t)))
         keep = int(os.getenv("FILL_KEEP") or 3)
         free = daily_cap - ledger.submitted_last_24h(test_mode) if daily_cap else keep
         fills = sorted((t for t in ranked if not early(t) and not any(reasons(t)) and t[2]["demand"] >= 1 - 1e-6 and waited(t) <= fill_max), key=waited)
-        fills = fills[: min(2, max(0, free - keep))]  # two at a time, so that a pass stays short
+        fills = [] if few_places else fills[: min(2, max(0, free - keep))]  # two at a time, so that a pass stays short
         for t in picks + fills:
             pid = str(t[0].post.post_id)
             if pid in _RUNNING:
                 continue  # keep the minute its research started
-            _PICKED[pid] = {"pick": "early" if early(t) else "requests" if reasons(t)[0] else "reach" if reasons(t)[1] else "fill",
+            _PICKED[pid] = {"pick": "strong" if few_places else "early" if early(t) else "requests" if reasons(t)[0] else "reach" if reasons(t)[1] else "fill",
                             "early_chance": round(chance[pid], 3) if pid in chance else None, "waited_min": round(waited(t), 1)}
         print(f"  {sum(map(early, picks))} posts speeding up in their first minutes (chance {early_min:g}+, best of {len(chance)}: {max(chance.values(), default=0):.2f})")
         print(f"  {len(picks)} picks (growing or {alone:g}+ requests, or a request and {views_min:,.0f}+ projected views; seen under {pick_max:g} min ago) "
               f"and {len(fills)} fresh posts with a request, of {len(ranked)} under {max_age:g}h")
+        if few_places:
+            print(f"  Few places a day: only posts at {strong_min:g}+ that gained a request, {len(picks)} now")
         ranked = picks + fills
     ranked = [t for t in ranked if str(t[0].post.post_id) not in _RUNNING]
     if background:
