@@ -299,11 +299,12 @@ class Replies(unittest.TestCase):
     def test_liked_replies_by_people_with_full_links(self):
         from cnapi import replies
         t = lambda text, likes, author="1", urls=(): {"text": text, "author_id": author, "public_metrics": {"like_count": likes}, "entities": {"urls": list(urls)}}
-        data = {"data": [t("@a @b This is from a short film", 3), t("@a see https://t.co/x", 9, urls=[{"url": "https://t.co/x", "expanded_url": "https://youtu.be/abc"}]),
+        data = {"data": [t("@a @b This is from a short film", 3), t("@a see https://t.co/x", 0, urls=[{"url": "https://t.co/x", "expanded_url": "https://youtu.be/abc"}]),
                          t("@a Yes, this is genuine footage", 99, author="1720665183188922368"), t("@a lol", 50), t("@c This is from a short film", 1)]}
         with patch.object(replies, "run_xurl", return_value=data) as call:
             got = replies.replies("42")
-        self.assertIn("conversation_id%3A42&", call.call_args[0][0][1])
+        asked = [c[0][0][1] for c in call.call_args_list]
+        self.assertTrue(any("%28conversation_id%3A42%29%28has%3Alinks%29&" in u for u in asked) and any("%28conversation_id%3A42%29&" in u for u in asked))
         self.assertEqual([r["text"] for r in got], ["see https://youtu.be/abc", "This is from a short film"])
         self.assertEqual(replies.describe_for_prompt([]), "")
 
