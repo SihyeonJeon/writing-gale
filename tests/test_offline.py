@@ -191,6 +191,8 @@ class ImageCheck(unittest.TestCase):
             self.assertEqual(len(call.call_args.kwargs["image_urls"]), 6)
             call.return_value = {"relation": "cannot_tell", "reason": "blurry"}
             self.assertEqual(len(ic.check(u, [u], [], "https://pbs.twimg.com/x.jpg", ["f1", "f2"])[0]), 1)
+            self.assertEqual(len(ic.check(u, [u], [], "https://pbs.twimg.com/x.jpg")[0]), 1)  # a photo too
+            call.return_value = {"relation": "same_image", "reason": ""}
             ic.check(u, [u], [], "https://pbs.twimg.com/x.jpg")
             self.assertEqual(len(call.call_args.kwargs["image_urls"]), 2)
 
