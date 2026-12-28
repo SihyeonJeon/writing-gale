@@ -1,0 +1,31 @@
+# Public files only: the notes other writers have on given posts. Texts leave encrypted.
+name: Check notes on posts
+
+on:
+  workflow_dispatch:
+    inputs:
+      posts:
+        required: true
+      cert:
+        description: Certificate (base64) the texts are encrypted for
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: |
+          uv run python -u tools/check_post_notes.py "$POSTS" "$RUNNER_TEMP/out.json"
+          echo "$CERT" | base64 -d > "$RUNNER_TEMP/cert.pem"
+          echo BEGIN_RECORDS
+          gzip -c "$RUNNER_TEMP/out.json" | openssl smime -encrypt -binary -aes256 -outform DER "$RUNNER_TEMP/cert.pem" | base64 -w 200
+          echo END_RECORDS
+        env:
+          POSTS: ${{ inputs.posts }}
+          CERT: ${{ inputs.cert }}
