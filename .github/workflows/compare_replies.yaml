@@ -6,6 +6,9 @@ on:
     inputs:
       posts:
         default: "60"
+      what:
+        description: empty for the replies, "pages" for opening the cited pages
+        default: ""
       cert:
         description: Certificate (base64) the texts are encrypted for
         required: true
@@ -45,9 +48,10 @@ jobs:
           X_API_KEY_SECRET: ${{ secrets.X_API_KEY_SECRET }}
           X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
           X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
-      - run: uv run python -u tools/compare_replies.py data/ledger.jsonl ${{ matrix.shard }} 6 "$POSTS" "$RUNNER_TEMP/out.json" 2> "$RUNNER_TEMP/err.txt" | grep -E '^(posts with|with|without|\$)' ; test -s "$RUNNER_TEMP/out.json" || { grep -E '^[A-Za-z.]*(Error|Exception)' "$RUNNER_TEMP/err.txt" | cut -c1-200; exit 1; }
+      - run: uv run python -u tools/compare_replies.py data/ledger.jsonl ${{ matrix.shard }} 6 "$POSTS" "$RUNNER_TEMP/out.json" $WHAT 2> "$RUNNER_TEMP/err.txt" | grep -E '^(posts with|with|without|\$)' ; test -s "$RUNNER_TEMP/out.json" || { grep -E '^[A-Za-z.]*(Error|Exception)' "$RUNNER_TEMP/err.txt" | cut -c1-200; exit 1; }
         env:
           POSTS: ${{ inputs.posts }}
+          WHAT: ${{ inputs.what }}
           TEST_MODE: "true"
           LLM_BACKEND: qwen
           QWEN_MODEL: google/gemma-4-31b-it
