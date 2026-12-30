@@ -63,12 +63,21 @@ def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dic
             body["tool_choice"] = "required"
     if schema:
         body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema, "strict": True}}
-    r = requests.post(
-        os.environ["QWEN_BASE_URL"].rstrip("/") + "/chat/completions",
-        headers={"Authorization": f"Bearer {os.getenv('QWEN_API_KEY', 'none')}"}, json=body, timeout=600,
-    )
-    r.raise_for_status()
-    data = r.json()
+    for attempt in range(3):
+        r = requests.post(
+            os.environ["QWEN_BASE_URL"].rstrip("/") + "/chat/completions",
+            headers={"Authorization": f"Bearer {os.getenv('QWEN_API_KEY', 'none')}"}, json=body, timeout=600,
+        )
+        r.raise_for_status()
+        try:
+            data = r.json()
+            message = data["choices"][0]["message"]
+        except (ValueError, KeyError, IndexError):  # a host sometimes answers with an empty or broken body
+            if attempt == 2:
+                raise
+            continue
+        if message.get("tool_calls") or (message.get("content") or "").strip() or attempt == 2:
+            break  # an empty answer loses the whole research, so it is asked for again
     usage = data.get("usage") or {}
     TOKENS["calls"] += 1
     if data.get("provider"):

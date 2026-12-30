@@ -9,10 +9,9 @@ its findings into JSON matching the schema. "_cited_urls" are the URLs the tools
 import json
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
-from agent import loop, tools as toolbox
+from agent import loop
 
 # The question is whether what a reader takes away is false. Of 267 rated notes by API writers, the post's main point
 # still stood after the note in 19% of the Helpful ones and 48% of the Not Helpful ones (tools/check_review.py, relate).
@@ -44,30 +43,6 @@ def research_input(prompt: str) -> str:
     return prompt[i + 1:] if i >= 0 else prompt
 
 
-def open_cited() -> bool:
-    return os.getenv("OPEN_CITED") == "1"
-
-
-def unread_pages(findings: str, trace: List[Dict], registry) -> List[Dict]:
-    """The pages the findings cite that research never opened, opened now, as further trace entries."""
-    reader = (toolbox.available() if registry is None else registry).get("read_page")
-    read = {str(t["args"].get("url")).rstrip("/") for t in trace if t["tool"] == "read_page" and isinstance(t["args"], dict) and not t["error"]}
-    cited = [u for u in dict.fromkeys(u.rstrip("/.,;:*") for u in re.findall(r"https?://[^\s<>\"\])]+", findings)) if u not in read][:4]
-    if not reader or not cited:
-        return []
-
-    def one(u):
-        try:
-            result = reader.fn(url=u)
-        except Exception as e:
-            result = {"error": f"{type(e).__name__}: {e}"}
-        return {"tool": "read_page", "args": {"url": u}, "urls": [] if result.get("error") else [u], "error": result.get("error"),
-                "result": json.dumps(result, ensure_ascii=False)[:loop.MAX_TOOL_CHARS]}
-
-    with ThreadPoolExecutor(4) as ex:
-        return list(ex.map(one, cited))
-
-
 def usd() -> float:
     """Spend so far, from token counts and the per-million prices in QWEN_USD_PER_M_INPUT / _OUTPUT
     (for a self-hosted GPU these are whatever the operator measured; 0 when unset)."""
@@ -88,8 +63,6 @@ def search_json_response(prompt: str, schema: Dict, image_urls: Optional[List[st
     if search:
         findings, trace = loop.run(RESEARCH_SYSTEM, loop.user_message(research_input(prompt), image_urls),
                                    chat=research_chat, registry=registry)
-        if open_cited():
-            trace = trace + unread_pages(findings, trace, registry)
     # The writer quotes sources word for word, so it gets what the tools returned, not only the summary of it.
     returned = "\n\n".join(f'{t["tool"]} {json.dumps(t["args"], ensure_ascii=False)}:\n{t["result"][:3000]}' for t in trace if not t["error"])
     final_user = user if not search else loop.user_message(

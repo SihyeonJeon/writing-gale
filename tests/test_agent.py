@@ -62,13 +62,6 @@ class AgentLoop(unittest.TestCase):
         self.assertEqual(out["_cited_urls"], [])
 
 
-class OpenCited(unittest.TestCase):
-    def test_cited_pages_not_read_are_opened(self):
-        from agent import backend, tools
-        reg = {"read_page": tools.Tool("read_page", "", {}, lambda url: {"url": url, "text": "body"})}
-        got = backend.unread_pages("See [a](https://a.example/x) and https://b.example/y.", [{"tool": "read_page", "args": {"url": "https://b.example/y"}, "error": None}], reg)
-        self.assertEqual([t["args"]["url"] for t in got], ["https://a.example/x"])
-
 
 if __name__ == "__main__":
     unittest.main()
