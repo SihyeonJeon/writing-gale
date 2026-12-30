@@ -57,6 +57,10 @@ def http_chat(messages: List[Dict], tool_specs: List[Dict], schema: Optional[Dic
         body["chat_template_kwargs"] = {"enable_thinking": thinking}
     if tool_specs:
         body["tools"] = tool_specs
+        # The first turn has to use a tool. Of our notes written without a search 4 of 14 were rated Not Helpful, against
+        # 6 of 114 with one (tools/check_effort.py): one said "no evidence" of a report that was in the news that day.
+        if os.getenv("FIRST_TOOL", "1") == "1" and not any(m["role"] == "tool" for m in messages):
+            body["tool_choice"] = "required"
     if schema:
         body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema, "strict": True}}
     r = requests.post(
