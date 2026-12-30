@@ -63,6 +63,22 @@ class AgentLoop(unittest.TestCase):
 
 
 
+
+
+class RefusedQuery(unittest.TestCase):
+    def test_one_refused_query_is_not_an_outage(self):
+        import os
+        from unittest.mock import Mock, patch
+        from agent import tools
+        with patch.dict(os.environ, {"SEARCH_PROVIDER": "keenable"}), patch.object(tools.requests, "post") as post:
+            post.return_value = Mock(status_code=403, text='{"error":"Upstream forbidden"}')
+            self.assertIn("error", tools.web_search("x"))
+            post.return_value = Mock(status_code=403, text="blocked")
+            with self.assertRaises(tools.SearchUnavailable):
+                tools.web_search("x")
+
+
+
 if __name__ == "__main__":
     unittest.main()
 

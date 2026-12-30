@@ -134,6 +134,8 @@ def web_search(query: str) -> Dict:
         key = os.getenv("KEENABLE_API_KEY")
         r = requests.post("https://api.keenable.ai/v1/search" + ("" if key else "/public"), json={"query": query, "max_results": 8},
                           headers={"X-Keenable-Title": "community-note-writer", **({"Authorization": "Bearer " + key} if key else {})}, timeout=30)
+        if r.status_code == 403 and "Upstream forbidden" in r.text:  # this query only; other searches still work
+            return {"error": "the search engine refused this query"}
         if r.status_code in (401, 402, 403, 429):
             raise SearchUnavailable(f"web search is unavailable (HTTP {r.status_code}): {r.text[:200]}")
         r.raise_for_status()
