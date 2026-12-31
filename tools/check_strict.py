@@ -95,6 +95,22 @@ if __name__ == "__main__":
     for c in (.5, .4, .3): rules[f"chance {c:g}+, no request needed, to 45 min"] = lambda x, c=c: x["c"] >= c
     for name, f in rules.items(): print(f"{name}\n   before {cell(A, f)}\n   after  {cell(Z, f)}")
 
+    # Does it matter how long after first sight a post reaches the level for a place? By the minute it first does.
+    born = defaultdict(list)
+    for i, r in notes.items():
+        if r["noteAuthorParticipantId"] != own and r["classification"] == MIS: born[r["tweetId"]].append((int(r["createdAtMillis"]) / 1000, st.get(i)))
+    first = lambda p, c: next((x for x in looks[p] if x["c"] >= c and x["n"] > .99), None)
+    for c in (.3, .25, .2):
+        print(f"\nchance {c:g}+ with a request, by minute of first reaching it")
+        for a, b in ((4, 6), (6, 10), (10, 15), (15, 25), (25, 46), (4, 15), (15, 46)):
+            for name, S in (("before", A), ("after", Z), ("all", P)):
+                if name != "all" and (a, b) not in ((4, 15), (15, 46)): continue
+                hit = [(p, x) for p in S if (x := first(p, c)) and a <= x["w"] < b]; k = len(hit)
+                if not k: continue
+                h = sum(H in on[p] for p, _ in hit); bad = sum(NH in on[p] for p, _ in hit)
+                ahead = sum(any(t < x["t"] for t, _ in born[p]) for p, x in hit); hb = sum(any(t < x["t"] and s == H for t, s in born[p]) for p, x in hit)
+                print(f"   {a:2}-{b:2} min {name:6} {k:4} posts  Helpful {h:3} = {100 * h / k:3.0f}%  Not Helpful {bad:2}  a note already there {100 * ahead / k:3.0f}%  the Helpful one already there {hb}/{h}", flush=True)
+
     # How many places each rule would fill, day by day to the end of the log, and what became of our own notes that fit it.
     days = sorted({day(p) for p in looks})[-10:]
     print("\nposts a day (UTC)  " + " ".join(d[5:] for d in days))
