@@ -1,8 +1,8 @@
 """Does showing who posted it (name, handle, profile text) keep the writer from noting jokes? No submissions.
 
 Two groups from the public notes: posts that two or more people called clear satire, with no Helpful note saying they
-mislead, where no note should be written; and posts with a Helpful note, where one should. Each is written once with the
-author line and once without. Replies and image search are left out of both ways. Prints counts; the texts go to a file.
+mislead, where no note should be written; and posts with a Helpful note, where one should. Each is written once without the
+author line, once with it, and once with it and a reworded question. Replies and image search are left out of both ways. Prints counts; the texts go to a file.
 
     uv run tools/compare_author.py <shard> <shards> <joke posts> <other posts> <out.json>
 """
@@ -47,8 +47,21 @@ def saved(pwc, frames=None):
     return None
 write_note.inspect_video, reverse_image.search, write_note.claim_opinion_score = video_once, saved, lambda *a, **k: None
 line = write_note._author_line; os.environ["SHOW_AUTHOR"] = "1"
-write_note._author_line = lambda post: line(post) if here.arm == "with" else ""
+write_note._author_line = lambda post: line(post) if here.arm != "without" else ""
+# "believe": with the author line, and the writer is asked whether readers come to believe something false, not whether the post is false.
+WORDS = (("determine if what a reader takes away from the post is false.", "determine if readers of the post come to believe something false."),
+         ("If it is false, then your decision", "If they do, then your decision"),
+         ("what a reader takes away from the post, which the note shows to be false.", "what readers of the post come to believe, which the note shows to be false."))
+ask = write_note._get_prompt_for_note_writing
+def worded(*a, **k):
+    text = ask(*a, **k)
+    for old, new in WORDS if here.arm == "believe" else ():
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return text
+write_note._get_prompt_for_note_writing = worded
 
+ARMS = ("with", "without", "believe")
 RELATION = {"type": "object", "properties": {"reason": {"type": "string"}, "relation": {"type": "string", "enum": ["same_correction", "compatible_but_other_point", "contradicts"]}}, "required": ["reason", "relation"], "additionalProperties": False}
 def run(job):
     p, arm = job; here.arm = arm; r = {"post": p, "arm": arm, "kind": kind[p]}
@@ -64,11 +77,11 @@ def run(job):
     return r
 
 
-jobs = [(p, a) for p in mine if p in posts for a in ("with", "without")]
+jobs = [(p, a) for p in mine if p in posts for a in ARMS]
 with ThreadPoolExecutor(6) as ex: done = list(ex.map(run, jobs))
 json.dump({"done": done, "ref": {p: ref.get(p) for p in mine}, "author": {p: line(posts[p].post) for p in posts}, "text": {p: posts[p].post.text for p in posts}}, open(out, "w"), ensure_ascii=False)
 for k in ("joke", "helpful"):
-    for a in ("with", "without"):
+    for a in ARMS:
         d = [r for r in done if r["arm"] == a and r["kind"] == k]
         print(a, k, len(d), dict(Counter(r["end"] for r in d)), dict(Counter(r["relation"] for r in d if "relation" in r)))
 print(f"${llm_util.USAGE['usd']:.3f}, {time.time() - T0:.0f} s")
