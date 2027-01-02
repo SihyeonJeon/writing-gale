@@ -15,7 +15,7 @@ class AuthorMetadata(unittest.TestCase):
             _fetch_posts_eligible_for_notes(10, True)
         path = run.call_args.args[0][1]
         self.assertIn('expansions=author_id,', path)
-        self.assertIn('user.fields=id,name,username,verified,public_metrics', path)
+        self.assertIn('user.fields=id,name,username,description,verified,public_metrics', path)
         self.assertIn('test_mode=true', path)
 
     def test_author_and_post_metrics_are_separate_and_missing_stays_missing(self):
