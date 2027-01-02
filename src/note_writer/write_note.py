@@ -116,17 +116,26 @@ Post:
     """
 
 
+def _author_line(post) -> str:
+    """Who posted it, as the profile says: a parody or comedy account shows there and nowhere in the post's text."""
+    a = post.author
+    if not a or os.getenv("SHOW_AUTHOR") != "1":
+        return ""
+    bio = " ".join((a.description or "").split())
+    return f"Author: {a.name} (@{a.username}), {a.public_metrics.get('followers_count', 0):,} followers" + (f"; profile text: {bio[:300]}" if bio else "") + "\n"
+
+
 def _get_post_with_context_description_for_prompt(post_with_context: PostWithContext) -> str:
     description = f"""Post ID: {post_with_context.post.post_id}
 Posted: {post_with_context.post.created_at:%Y-%m-%d %H:%M} UTC
-Post text:
+{_author_line(post_with_context.post)}Post text:
 ```
 {post_with_context.post.text}
 ```
 """
     if post_with_context.quoted_post:
         description += f"""The post of interest had quoted (referenced) another post (Post ID: {post_with_context.quoted_post.post_id}). Here is the quoted post's text:
-```
+{_author_line(post_with_context.quoted_post)}```
 {post_with_context.quoted_post.text}
 ```
 """

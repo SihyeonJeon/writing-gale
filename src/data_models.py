@@ -43,6 +43,7 @@ class AuthorSnapshot(BaseModel):
     user_id: str
     username: Optional[str] = None
     name: Optional[str] = None
+    description: Optional[str] = None
     verified: Optional[bool] = None
     public_metrics: Dict[str, int] = {}
     observed_at: datetime

@@ -25,7 +25,7 @@ def _fetch_posts_eligible_for_notes(
         f"&max_results={max_results}"
         "&tweet.fields=author_id,created_at,referenced_tweets,media_metadata,note_tweet,note_request_suggestions,suggested_source_links_with_counts,public_metrics,possibly_sensitive,lang,context_annotations,entities,matched_media_notes"
         "&expansions=author_id,attachments.media_keys,referenced_tweets.id,referenced_tweets.id.author_id,referenced_tweets.id.attachments.media_keys"
-        "&user.fields=id,name,username,verified,public_metrics"
+        "&user.fields=id,name,username,description,verified,public_metrics"
         "&media.fields=alt_text,duration_ms,height,media_key,preview_image_url,public_metrics,type,url,width,variants"
     )
     if pagination_token:
@@ -88,7 +88,7 @@ def _parse_posts_eligible_response(resp: Dict) -> List[PostWithContext]:
     observed_at = datetime.now(timezone.utc)
     authors_by_id = {
         user["id"]: AuthorSnapshot(
-            user_id=user["id"], username=user.get("username"), name=user.get("name"),
+            user_id=user["id"], username=user.get("username"), name=user.get("name"), description=user.get("description"),
             verified=user.get("verified"), public_metrics=user.get("public_metrics") or {},
             observed_at=observed_at,
         )
